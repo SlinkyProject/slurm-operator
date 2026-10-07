@@ -7,7 +7,7 @@ set -eu
 REASON="slurm-operator: Pod is terminating"
 TIMEOUT=5s
 
-nodename="$(hostname)"
+nodename="${SLURM_NODE_NAME:-$(hostname)}"
 
 node_info="$(timeout "${TIMEOUT}" scontrol show node "${nodename}" 2>/dev/null)" || true
 reason="$(printf '%s\n' "${node_info}" | sed -n 's/^.*Reason=//p' | sed -E 's/ \[[^]]*@[^]]*\]$//')"

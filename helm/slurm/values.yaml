@@ -719,6 +719,8 @@ loginsets: {}
 nodesetDefaults:
   # -- Enable use of this NodeSet.
   enabled: true
+  # -- Prefer Node-derived Slurm names for pinned, non-oversubscribed StatefulSets; otherwise use Pod hostnames. Immutable preference, defaults to true; set false to opt out. DaemonSet naming is unchanged.
+  preferKubernetesNodeName: true
   # -- Number of replicas to deploy. Ignored when scalingMode is `DaemonSet`.
   replicas: 1
   # -- Use a Pod Disruption Budget to protect pods in this NodeSet when Slurm jobs are running on them
@@ -759,7 +761,7 @@ nodesetDefaults:
       # - name: nfs-home
       #   mountPath: /home
     # -- (corev1.Lifecycle) The container lifecycle hooks.
-    # A `preStop` hook set here replaces the operator default, which marks the Slurm node down and drains it.
+    # A `preStop` hook set here replaces the operator default, which marks the Slurm node down.
     # Ref: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
     lifecycle: {}
       # preStop:
@@ -769,7 +771,7 @@ nodesetDefaults:
       #       - -c
       #       - |
       #         set -eu
-      #         scontrol update nodename=$(hostname) state=down reason='slurm-operator: Pod is terminating'
+      #         scontrol update nodename="${SLURM_NODE_NAME:-$(hostname)}" state=down reason='slurm-operator: Pod is terminating'
   # LogFile sidecar configurations.
   logfile:
     # -- (string \| object) The image to use. When unset, the slurmd image is used.
