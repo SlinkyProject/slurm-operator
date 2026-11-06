@@ -4,13 +4,18 @@ SPDX-License-Identifier: Apache-2.0
 */}}
 
 {{- $metadata := merge dict (.Values.controller.metadata | default dict) (dict "labels" (fromYaml (include "slurm.labels" .))) -}}
+{{- $slurmUser := include "slurm.slurmUser" . | fromYaml -}}
 {{- $podSpec := .Values.controller.podSpec | default dict -}}
+{{- $securityContext := dict "runAsUser" $slurmUser.uid "runAsGroup" $slurmUser.gid "fsGroup" $slurmUser.gid -}}
+{{- $_ := set $podSpec "securityContext" (mergeOverwrite $securityContext ($podSpec.securityContext | default dict)) -}}
 {{- $imagePullSecrets := concat list ($podSpec | dig "imagePullSecrets" list) (.Values.imagePullSecrets | default list) -}}
 {{- $_ := set $podSpec "imagePullSecrets" $imagePullSecrets -}}
 {{- $priorityClassName := $podSpec | dig "priorityClassName" "" | default (include "slurm.priorityClassName" $ | toString) -}}
 {{- $_ := set $podSpec "priorityClassName" $priorityClassName -}}
 {{- $podTemplate := dict "metadata" $metadata "spec" $podSpec -}}
 {{- $slurmctld := .Values.controller.slurmctld | default dict -}}
+{{- $securityContext := dict "runAsUser" $slurmUser.uid "runAsGroup" $slurmUser.gid -}}
+{{- $_ := set $slurmctld "securityContext" (mergeOverwrite $securityContext ($slurmctld.securityContext | default dict)) -}}
 {{- $reconfigure := .Values.controller.reconfigure | default dict -}}
 {{- $logfile := .Values.controller.logfile | default dict -}}
 ---

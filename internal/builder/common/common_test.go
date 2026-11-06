@@ -5,6 +5,7 @@ package common
 
 import (
 	_ "embed"
+	"os/exec"
 	"sort"
 	"strings"
 	"testing"
@@ -18,6 +19,27 @@ import (
 
 	slinkyv1beta1 "github.com/SlinkyProject/slurm-operator/api/v1beta1"
 )
+
+func TestInitconfOwnership(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  []string
+		want string
+	}{
+		{name: "defaults", env: []string{}, want: "401:401"},
+		{name: "custom", env: []string{"SLURM_USER_UID=1234", "SLURM_USER_GID=5678"}, want: "1234:5678"},
+		{name: "zero GID", env: []string{"SLURM_USER_UID=1234", "SLURM_USER_GID=0"}, want: "1234:0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			script := strings.SplitN(initConfScript, "SLURM_MOUNT=", 2)[0]
+			cmd := exec.Command("/bin/sh", "-c", script+`printf '%s:%s' "$SLURM_USER_UID" "$SLURM_USER_GID"`) //nolint:gosec // G204 - Test call
+			cmd.Env = tt.env
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, string(out))
+			require.Equal(t, tt.want, string(out))
+		})
+	}
+}
 
 func TestConfiglessArgs(t *testing.T) {
 	tests := []struct {

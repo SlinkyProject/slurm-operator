@@ -204,6 +204,8 @@ Kubernetes: `>= 1.29.0-0`
 | slurmKey.annotations | object | `{}` | Annotations to add to the secret upon creation. |
 | slurmKey.create | bool | `true` | The secret will be created when true. |
 | slurmKey.secretRef | secretKeyRef | `{}` | Reference to the secret. |
+| slurmUser.gid | int | `401` | GID for the slurm account. |
+| slurmUser.uid | int | `401` | UID for the slurm account. Must be nonzero. |
 | vendor.google.a3mega | list | `[]` | A3 Mega configurations. List of objects corresponding to nodesets. |
 | vendor.google.a3ultra | list | `[]` | A3 Ultra configurations. List of objects corresponding to nodesets. |
 | vendor.nvidia.dcgm.enabled | bool | `false` | Enable DCGM GPU-to-job mapping integration |

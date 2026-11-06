@@ -337,3 +337,93 @@ tests:
       - equal:
           path: spec.initconf.image
           value: registry.example.com/org/initconf@sha256:abcdef0123456789
+  - it: should pass default Slurm IDs to login initialization
+    set:
+      loginsets:
+        slinky:
+          enabled: true
+    asserts:
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_UID
+            value: "401"
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_GID
+            value: "401"
+  - it: should pass custom Slurm IDs to login initialization
+    set:
+      slurmUser:
+        uid: 1234
+        gid: 5678
+      loginsets:
+        slinky:
+          enabled: true
+    asserts:
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_UID
+            value: "1234"
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_GID
+            value: "5678"
+  - it: should preserve login initialization environment overrides
+    set:
+      slurmUser:
+        uid: 1234
+        gid: 5678
+      loginsets:
+        slinky:
+          enabled: true
+          initconf:
+            env:
+              - name: SLURM_USER_UID
+                valueFrom:
+                  configMapKeyRef:
+                    name: identity
+                    key: uid
+              - name: EXTRA
+                value: kept
+    asserts:
+      - equal:
+          path: spec.initconf.env
+          value:
+            - name: SLURM_USER_UID
+              valueFrom:
+                configMapKeyRef:
+                  name: identity
+                  key: uid
+            - name: EXTRA
+              value: kept
+            - name: SLURM_USER_GID
+              value: "5678"
+  - it: should default Slurm IDs when upgrading without slurmUser values
+    set:
+      slurmUser: null
+      loginsets.slinky.enabled: true
+    asserts:
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_UID
+            value: "401"
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_GID
+            value: "401"
+  - it: should pass GID zero to login initialization
+    set:
+      slurmUser.gid: 0
+      loginsets.slinky.enabled: true
+    asserts:
+      - contains:
+          path: spec.initconf.env
+          content:
+            name: SLURM_USER_GID
+            value: "0"

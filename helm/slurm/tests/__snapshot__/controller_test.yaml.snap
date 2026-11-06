@@ -64,6 +64,9 @@ manifest should match snapshot:
         image: ghcr.io/slinkyproject/slurmctld:v1.2.3
         imagePullPolicy: IfNotPresent
         resources: {}
+        securityContext:
+          runAsGroup: 401
+          runAsUser: 401
       template:
         metadata:
           labels:
@@ -79,4 +82,8 @@ manifest should match snapshot:
             kubernetes.io/os: linux
           priorityClassName: ""
           resources: {}
+          securityContext:
+            fsGroup: 401
+            runAsGroup: 401
+            runAsUser: 401
           tolerations: []

@@ -201,3 +201,94 @@ tests:
       - equal:
           path: spec.slurmdbd.image
           value: registry.example.com/org/slurmdbd@sha256:abcdef0123456789
+  - it: should apply default Slurm UID and GID to pod and daemon
+    set:
+      accounting:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 401
+      - equal:
+          path: spec.template.spec.securityContext.runAsGroup
+          value: 401
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 401
+      - equal:
+          path: spec.slurmdbd.securityContext.runAsUser
+          value: 401
+      - equal:
+          path: spec.slurmdbd.securityContext.runAsGroup
+          value: 401
+  - it: should apply custom Slurm UID and GID to pod and daemon
+    set:
+      slurmUser:
+        uid: 1234
+        gid: 5678
+      accounting:
+        enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1234
+      - equal:
+          path: spec.template.spec.securityContext.runAsGroup
+          value: 5678
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 5678
+      - equal:
+          path: spec.slurmdbd.securityContext.runAsUser
+          value: 1234
+      - equal:
+          path: spec.slurmdbd.securityContext.runAsGroup
+          value: 5678
+  - it: should preserve component security context overrides
+    set:
+      slurmUser:
+        uid: 1234
+        gid: 5678
+      accounting:
+        enabled: true
+        podSpec:
+          securityContext:
+            runAsUser: 2345
+            runAsGroup: 0
+            fsGroup: 0
+            supplementalGroups: [6789]
+        slurmdbd:
+          securityContext:
+            runAsUser: 3456
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsUser: 2345
+            runAsGroup: 0
+            fsGroup: 0
+            supplementalGroups: [6789]
+      - equal:
+          path: spec.slurmdbd.securityContext
+          value:
+            runAsUser: 3456
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+  - it: should default Slurm IDs when upgrading without slurmUser values
+    set:
+      accounting.enabled: true
+      slurmUser: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsUser: 401
+            runAsGroup: 401
+            fsGroup: 401
+      - equal:
+          path: spec.slurmdbd.securityContext
+          value:
+            runAsUser: 401
+            runAsGroup: 401

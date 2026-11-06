@@ -21,6 +21,15 @@ imagePullSecrets: []
 # Ref: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
 imagePullPolicy: IfNotPresent
 
+# SlurmUser configuration
+# The images must define the `slurm` user with these same IDs.
+# Ref: https://gitlab.com/nvidia/schedmd/slinky/containers/-/merge_requests/101
+slurmUser:
+  # -- UID for the slurm account. Must be nonzero.
+  uid: 401
+  # -- GID for the slurm account.
+  gid: 401
+
 # Configure the priority class used by all Slurm components.
 # Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#priorityclass
 priorityClass:
