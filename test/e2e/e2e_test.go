@@ -59,9 +59,12 @@ func runTests(m *testing.M) int {
 
 func TestSlurmChart(t *testing.T) {
 	tests := []struct {
-		name         string
-		install      bool
-		test         bool
+		name    string
+		install bool
+		test    bool
+		// exclusive scenarios change cluster-scoped objects, such as Kubernetes
+		// Node annotations or cordons, so they must not run in parallel.
+		exclusive    bool
 		dependencies []types.Feature
 		config       test.SlurmInstallationConfig
 	}{
@@ -76,24 +79,20 @@ func TestSlurmChart(t *testing.T) {
 			},
 		},
 		{
-			name:    "Install Slurm with accounting",
-			install: true,
-			test:    true,
-			config: test.SlurmInstallationConfig{
-				Accounting: true,
-				Namespace:  "slurm-e2e-accounting",
-			},
-			dependencies: []types.Feature{
-				testMariadbOperator(),
-				applyMariaDBYaml("slurm-e2e-accounting"),
-			},
-		},
-		{
 			name:    "Install Slurm",
 			install: true,
 			test:    true,
 			config: test.SlurmInstallationConfig{
 				Namespace: "slurm-e2e-basic",
+			},
+		},
+		{
+			name:      "Install Slurm with node cordon and topology",
+			install:   true,
+			test:      true,
+			exclusive: true,
+			config: test.SlurmInstallationConfig{
+				Namespace: "slurm-e2e-topology",
 				Topology:  true,
 			},
 		},
@@ -137,20 +136,18 @@ func TestSlurmChart(t *testing.T) {
 			},
 		},
 		{
-			name:    "Install Slurm with Pyxis and Login",
+			name:    "Install Slurm with Pyxis, Login, and Accounting",
 			install: true,
 			test:    true,
 			config: test.SlurmInstallationConfig{
-				Namespace: "slurm-e2e-pyxis",
-				Pyxis:     true,
-			},
-		},
-		{
-			name: "Install Slurm with Pyxis, Login, and Accounting",
-			config: test.SlurmInstallationConfig{
-				Pyxis:      true,
 				Accounting: true,
+				Login:      true,
+				Pyxis:      true,
 				Namespace:  "slurm-e2e-pyxis-accounting",
+			},
+			dependencies: []types.Feature{
+				testMariadbOperator(),
+				applyMariaDBYaml("slurm-e2e-pyxis-accounting"),
 			},
 		},
 		{
@@ -166,6 +163,12 @@ func TestSlurmChart(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Parallel subtests wait until every non-parallel sibling has
+			// finished, so exclusive scenarios never overlap with the others.
+			if !tt.exclusive {
+				t.Parallel()
+			}
+
 			steps := getFeaturesFromConfig(tt.install, tt.test, tt.config, tt.dependencies)
 			if len(steps) == 0 {
 				t.Skip("scenario is not configured with any E2E features")
