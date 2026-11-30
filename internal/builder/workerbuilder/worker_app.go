@@ -285,6 +285,9 @@ func (b *WorkerBuilder) slurmdContainer(nodeset *slinkyv1beta1.NodeSet, controll
 	return b.CommonBuilder.BuildContainer(opts)
 }
 
+//go:embed scripts/preStop.sh
+var preStopScript string
+
 // slurmdPreStop returns the preStop handler used when the NodeSet does not
 // specify one. Marking the Slurm node down as the pod terminates stops the Slurm
 // controller from assigning work to a node that is going away.
@@ -297,7 +300,7 @@ func slurmdPreStop() *corev1.LifecycleHandler {
 			Command: []string{
 				"/usr/bin/sh",
 				"-c",
-				"scontrol update nodename=$(hostname) state=down reason='slurm-operator: Pod is terminating'",
+				preStopScript,
 			},
 		},
 	}
