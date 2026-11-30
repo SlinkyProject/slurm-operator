@@ -1329,7 +1329,7 @@ func (r *NodeSetReconciler) processCondemned(
 		durationStore.Push(nodesetKey, 30*time.Second)
 		r.expectations.DeletionObserved(logger, nodesetKey, kubecontroller.PodKey(pod))
 		reason := fmt.Sprintf("Pod (%s) is pending termination for scale-in", klog.KObj(pod))
-		return r.makePodCordonAndDrain(ctx, nodeset, pod, reason, true)
+		return r.makePodCordonAndDrain(ctx, nodeset, pod, reason, false)
 	}
 
 	logger.V(2).Info("NodeSet Pod is terminating for scale-in",
