@@ -34,6 +34,17 @@ func GetBasePath() string {
 	return path
 }
 
+// ReadyPollOptions makes wait.For check a readiness condition right away and
+// then every second, instead of first waiting the framework's 5-second
+// interval, which delays every check of an already-ready resource.
+func ReadyPollOptions(ctx context.Context) []wait.Option {
+	return []wait.Option{
+		wait.WithContext(ctx),
+		wait.WithInterval(time.Second),
+		wait.WithImmediate(),
+	}
+}
+
 // CheckDeploymentStatus waits for the specified deployment to have the desired number of ReadyReplicas, then returns
 func CheckDeploymentStatus(ctx context.Context, t *testing.T, config *envconf.Config, deploymentName string, deploymentNamespace string) context.Context {
 	t.Helper()
@@ -46,7 +57,7 @@ func CheckDeploymentStatus(ctx context.Context, t *testing.T, config *envconf.Co
 	}
 	err := wait.For(conditions.New(config.Client().Resources()).ResourceScaled(deployment, func(object k8s.Object) int32 {
 		return object.(*appsv1.Deployment).Status.ReadyReplicas
-	}, 1))
+	}, 1), ReadyPollOptions(ctx)...)
 	require.NoError(
 		t,
 		err,
