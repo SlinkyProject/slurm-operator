@@ -9,8 +9,8 @@ set -euo pipefail
 ROOT_DIR="$(readlink -f "$(dirname "$0")/..")"
 DIR="$(readlink -f "$(dirname "$0")/")"
 
-KUBE_PROMETHEUS_STACK_CHART_REPO="https://prometheus-community.github.io/helm-charts"
-KUBE_PROMETHEUS_STACK_CHART_VERSION="88.6.2"
+KUBE_PROMETHEUS_STACK_CHART="oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack"
+KUBE_PROMETHEUS_STACK_CHART_VERSION="94.4.0"
 
 KWOK_CHART_REPO="https://kwok.sigs.k8s.io/charts/"
 KWOK_CHART_VERSION="0.3.0"
@@ -235,10 +235,8 @@ function slurm::install() {
 
 function mariadb::install() {
 	local chartName=mariadb-operator
-	helm repo add mariadb-operator https://helm.mariadb.com/mariadb-operator
-	helm repo update mariadb-operator
 	if ! helm::find "$chartName"; then
-		helm install "$chartName" mariadb-operator/mariadb-operator \
+		helm install "$chartName" oci://ghcr.io/mariadb-operator/charts/mariadb-operator \
 			--namespace mariadb --create-namespace \
 			--set 'crds.enabled=true'
 	fi
@@ -296,8 +294,7 @@ function metrics::install() {
 	metrics_server::install
 
 	echo "[metrics] Installing kube-prometheus-stack..."
-	helm repo add prometheus-community "$KUBE_PROMETHEUS_STACK_CHART_REPO" --force-update
-	helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
+	helm upgrade --install prometheus "$KUBE_PROMETHEUS_STACK_CHART" \
 		--version "$KUBE_PROMETHEUS_STACK_CHART_VERSION" \
 		--namespace monitoring --create-namespace \
 		--values "$config_dir/values.yaml" \
