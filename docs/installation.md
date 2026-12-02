@@ -298,10 +298,8 @@ If you intend to enable accounting, install the [mariadb-operator] and its CRDs,
 if not already installed:
 
 ```sh
-helm repo add mariadb-operator https://helm.mariadb.com/mariadb-operator
-helm repo update
-helm install mariadb-operator-crds mariadb-operator/mariadb-operator-crds
-helm install mariadb-operator mariadb-operator/mariadb-operator \
+helm install mariadb-operator-crds oci://ghcr.io/mariadb-operator/charts/mariadb-operator-crds
+helm install mariadb-operator oci://ghcr.io/mariadb-operator/charts/mariadb-operator \
   --namespace mariadb --create-namespace
 ```
 
@@ -367,9 +365,7 @@ If you intend to collect metrics, install prometheus and its CRDs, if not
 already installed:
 
 ```sh
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm install prometheus prometheus-community/kube-prometheus-stack \
+helm install prometheus oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
   --set 'installCRDs=true' \
   --namespace prometheus --create-namespace
 ```
