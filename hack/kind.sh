@@ -193,16 +193,14 @@ function slurm::install() {
 function extras::install() {
 	local chartName
 
-	helm repo add mariadb-operator https://helm.mariadb.com/mariadb-operator
 	helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
-	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 	helm repo add kedacore https://kedacore.github.io/charts
 	helm repo add nfs-ganesha https://kubernetes-sigs.github.io/nfs-ganesha-server-and-external-provisioner/
 	helm repo update
 
 	chartName=mariadb-operator
 	if ! helm::find "$chartName"; then
-		helm install "$chartName" mariadb-operator/mariadb-operator \
+		helm install "$chartName" oci://ghcr.io/mariadb-operator/charts/mariadb-operator \
 			--namespace mariadb --create-namespace \
 			--set 'crds.enabled=true'
 	fi
@@ -216,7 +214,7 @@ function extras::install() {
 
 	chartName=prometheus
 	if ! helm::find "$chartName"; then
-		helm install "$chartName" prometheus-community/kube-prometheus-stack \
+		helm install "$chartName" oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
 			--namespace prometheus --create-namespace \
 			--set installCRDs=true \
 			--set 'prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false'
