@@ -37,9 +37,7 @@ improvements over the standard Horizontal Pod Autoscaler ([HPA]).
 To install the Prometheus helm chart, run the following:
 
 ```sh
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm install prometheus prometheus-community/kube-prometheus-stack \
+helm install prometheus oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
   --set 'installCRDs=true' \
   --namespace prometheus --create-namespace
 ```
