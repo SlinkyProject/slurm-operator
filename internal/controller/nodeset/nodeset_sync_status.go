@@ -136,17 +136,17 @@ func (r *NodeSetReconciler) syncNodeSetStatus(
 	}
 	newStatus.Conditions = append(newStatus.Conditions, nodeset.Status.Conditions...)
 
-	if err := r.applyReservationCondition(ctx, nodeset, &newStatus.Conditions); err != nil {
-		return err
-	}
+	// A failure leaves the reservation condition as it was. It must not hold
+	// back the rest of the status, so it is only reported after the update.
+	reservationErr := r.applyReservationCondition(ctx, nodeset, &newStatus.Conditions)
 
 	if apiequality.Semantic.DeepEqual(nodeset.Status, newStatus) {
 		logger.V(2).Info("NodeSet Status has not changed, skipping status update", "status", nodeset.Status)
-		return nil
+		return reservationErr
 	}
 
 	if err := r.updateNodeSetStatus(ctx, nodeset, &newStatus); err != nil {
-		return err
+		return utilerrors.NewAggregate([]error{reservationErr, err})
 	}
 
 	key := objectutils.KeyFunc(nodeset)
@@ -158,7 +158,7 @@ func (r *NodeSetReconciler) syncNodeSetStatus(
 		durationStore.Push(key, 10*time.Second)
 	}
 
-	return nil
+	return reservationErr
 }
 
 type replicaStatus struct {
@@ -250,16 +250,21 @@ func (r *NodeSetReconciler) calculateReplicaStatus(
 //     the condition will be present on a NodeSet with status = false and LastTransitionTime will match the new start
 //     time as defined in the NodeSet spec.
 func (r *NodeSetReconciler) calculateReservationCondition(ctx context.Context, nodeset *slinkyv1beta1.NodeSet, conditions []metav1.Condition) (*metav1.Condition, error) {
+	nodesetIsScheduled := nodeset.Spec.UpdateStrategy.Type == slinkyv1beta1.ScheduledUpdateNodeSetStrategyType
+	nodeSetHasReplicas := ptr.Deref(nodeset.Spec.Replicas, defaults.DefaultNodeSetReplicas) > 0
+
+	// The condition only applies to NodeSets with a reservation, do not
+	// depend on the Slurm API for the others.
+	if !nodesetIsScheduled || !nodeSetHasReplicas {
+		return nil, nil //nolint:nilnil
+	}
+
 	reservationExists, err := r.slurmControl.CheckReservationForNodeSet(ctx, nodeset)
 	if err != nil && !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
 		return nil, err
 	}
 
-	nodesetIsScheduled := nodeset.Spec.UpdateStrategy.Type == slinkyv1beta1.ScheduledUpdateNodeSetStrategyType
-	nodeSetHasReplicas := ptr.Deref(nodeset.Spec.Replicas, defaults.DefaultNodeSetReplicas) > 0
-
-	if !nodesetIsScheduled || !nodeSetHasReplicas ||
-		(reservationExists && !nodeset.DeletionTimestamp.IsZero()) {
+	if reservationExists && !nodeset.DeletionTimestamp.IsZero() {
 		return nil, nil //nolint:nilnil
 	}
 

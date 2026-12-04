@@ -155,6 +155,16 @@ func (r *NodeSetReconciler) syncFinalizers(ctx context.Context, nodeset *slinkyv
 }
 
 func (r *NodeSetReconciler) syncReservationFinalizer(ctx context.Context, nodeset *slinkyv1beta1.NodeSet) error {
+	logger := log.FromContext(ctx)
+
+	// The finalizer is always added before the reservation is created, and is
+	// only removed once the reservation is known to be gone. Without it there
+	// is no reservation to clean up, so avoid depending on the Slurm API.
+	if !controllerutil.ContainsFinalizer(nodeset, slinkyv1beta1.FinalizerNodeSetReservation) {
+		return nil
+	}
+	isDeleting := !nodeset.DeletionTimestamp.IsZero()
+
 	// If the controller does not exist we cannot determine reservation status and must
 	// remove the finalizer in order to permit NodeSet cleanup
 	controller := new(slinkyv1beta1.Controller)
@@ -169,17 +179,27 @@ func (r *NodeSetReconciler) syncReservationFinalizer(ctx context.Context, nodese
 		return r.removeReservationFinalizerIfNeeded(ctx, nodeset)
 	}
 
-	// Attempt to Get the reservation. If we cannot, assume it is deleted and remove the finalizer
+	// Attempt to Get the reservation. If there is none, remove the finalizer
 	reservationExists, err := r.slurmControl.CheckReservationForNodeSet(ctx, nodeset)
-	if err != nil && !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
-		return err
+	if err != nil {
+		if !isDeleting {
+			// The reservation state is unknown. Keep the finalizer so cleanup
+			// stays protected, but do not block reconciling an active NodeSet.
+			if !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
+				logger.Error(err, "Failed to check reservation, keeping finalizer", "NodeSet", klog.KObj(nodeset))
+			}
+			return nil
+		}
+		if !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
+			return err
+		}
 	}
 	if !reservationExists {
 		return r.removeReservationFinalizerIfNeeded(ctx, nodeset)
 	}
 
 	// If the reservation exists and the NodeSet is being deleted, delete the reservation, then remove the finalizer
-	if reservationExists && !nodeset.DeletionTimestamp.IsZero() {
+	if reservationExists && isDeleting {
 		if err := r.slurmControl.DeleteReservationForNodeSet(ctx, nodeset); err != nil {
 			if !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
 				return err
@@ -2115,6 +2135,10 @@ func (r *NodeSetReconciler) syncSlurmReservation(
 
 	// Reservations should be removed if the NodeSet UpdateStrategy is not ScheduledUpdate or if there are no NodeSet replicas
 	if !nodesetIsScheduled || !nodeSetHasReplicas {
+		// The finalizer always precedes the reservation, without it there is nothing to delete.
+		if !controllerutil.ContainsFinalizer(nodeset, slinkyv1beta1.FinalizerNodeSetReservation) {
+			return nil
+		}
 		err := r.slurmControl.DeleteReservationForNodeSet(ctx, nodeset)
 		if err != nil && !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
 			return err
