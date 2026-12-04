@@ -27,6 +27,7 @@ import (
 	slurmclient "github.com/SlinkyProject/slurm-client/pkg/client"
 	slurmfake "github.com/SlinkyProject/slurm-client/pkg/client/fake"
 	slurminterceptor "github.com/SlinkyProject/slurm-client/pkg/client/interceptor"
+	slurmobject "github.com/SlinkyProject/slurm-client/pkg/object"
 
 	slinkyv1beta1 "github.com/SlinkyProject/slurm-operator/api/v1beta1"
 	"github.com/SlinkyProject/slurm-operator/internal/clientmap"
@@ -730,6 +731,60 @@ func TestNodeSetReconciler_calculateReservationCondition(t *testing.T) {
 			wantErr:     false,
 			client:      fake.NewFakeClient(),
 			slurmclient: slurmfake.NewFakeClient(),
+		},
+		{
+			name: "NodeSet not scheduled does not look up the reservation",
+			nodeset: &slinkyv1beta1.NodeSet{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: corev1.NamespaceDefault,
+					Name:      "slinky",
+				},
+				Spec: slinkyv1beta1.NodeSetSpec{
+					ControllerRef: corev1.LocalObjectReference{
+						Name: "slurm",
+					},
+					UpdateStrategy: slinkyv1beta1.NodeSetUpdateStrategy{
+						Type: slinkyv1beta1.RollingUpdateNodeSetStrategyType,
+					},
+				},
+			},
+			want:    nil,
+			wantErr: false,
+			client:  fake.NewFakeClient(),
+			slurmclient: slurmfake.NewClientBuilder().WithInterceptorFuncs(slurminterceptor.Funcs{
+				Get: func(ctx context.Context, key slurmobject.ObjectKey, obj slurmobject.Object, opts ...slurmclient.GetOption) error {
+					return errors.New("Bad Gateway")
+				},
+			}).Build(),
+		},
+		{
+			name: "NodeSet is scheduled and reservation lookup fails",
+			nodeset: &slinkyv1beta1.NodeSet{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: corev1.NamespaceDefault,
+					Name:      "slinky",
+				},
+				Spec: slinkyv1beta1.NodeSetSpec{
+					ControllerRef: corev1.LocalObjectReference{
+						Name: "slurm",
+					},
+					UpdateStrategy: slinkyv1beta1.NodeSetUpdateStrategy{
+						Type: slinkyv1beta1.ScheduledUpdateNodeSetStrategyType,
+						ScheduledUpdate: slinkyv1beta1.ScheduledUpdateNodeSetStrategy{
+							StartTime: currentTime,
+							Duration:  metav1.Duration{Duration: time.Duration(1 * time.Minute)},
+						},
+					},
+				},
+			},
+			want:    nil,
+			wantErr: true,
+			client:  fake.NewFakeClient(),
+			slurmclient: slurmfake.NewClientBuilder().WithInterceptorFuncs(slurminterceptor.Funcs{
+				Get: func(ctx context.Context, key slurmobject.ObjectKey, obj slurmobject.Object, opts ...slurmclient.GetOption) error {
+					return errors.New("Bad Gateway")
+				},
+			}).Build(),
 		},
 		{
 			name: "NodeSet is scheduled and res does not exist in Slurm - condition is not added",
