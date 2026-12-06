@@ -1588,10 +1588,13 @@ func TestNodeSetReconciler_syncCordon(t *testing.T) {
 	slurmNodeName := nodesetutils.GetSlurmNodeName(newPod(false))
 
 	tests := []struct {
-		name                     string
-		kubeNode                 *corev1.Node
-		pod                      *corev1.Pod
-		slurmNodeList            *slurmapi.V0044NodeObjectList
+		name          string
+		kubeNode      *corev1.Node
+		pod           *corev1.Pod
+		slurmNodeList *slurmapi.V0044NodeObjectList
+		// staleSlurmNode, when set, is what cached reads of the Slurm node
+		// return. Reads that refresh the cache see slurmNodeList.
+		staleSlurmNode           *slurmapi.V0044Node
 		podPatchErr              error
 		slurmUpdateErr           error
 		propagatedNodeConditions []corev1.NodeConditionType
@@ -2080,6 +2083,51 @@ func TestNodeSetReconciler_syncCordon(t *testing.T) {
 			wantSlurmDrain:           true,
 			wantReasonSub:            "admin: replacing DIMM",
 		},
+		{
+			name: "drain made after the cached read is preserved when node is cordoned",
+			kubeNode: &corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "kube-node-1"},
+				Spec:       corev1.NodeSpec{Unschedulable: true},
+			},
+			pod: newPod(false),
+			slurmNodeList: &slurmapi.V0044NodeObjectList{
+				Items: []slurmapi.V0044Node{{
+					Name:   new(slurmNodeName),
+					State:  new([]slurmapi.V0044NodeState{slurmapi.V0044NodeStateIDLE, slurmapi.V0044NodeStateDRAIN}),
+					Reason: new("admin: replacing DIMM"),
+				}},
+			},
+			staleSlurmNode: &slurmapi.V0044Node{
+				Name:  new(slurmNodeName),
+				State: new([]slurmapi.V0044NodeState{slurmapi.V0044NodeStateIDLE}),
+			},
+			wantPodCordoned: true,
+			wantSlurmDrain:  true,
+			wantReasonSub:   "admin: replacing DIMM",
+			wantEvent:       true,
+		},
+		{
+			name: "drain made after the cached read is preserved when node is uncordoned",
+			kubeNode: &corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "kube-node-1"},
+			},
+			pod: newPod(true),
+			slurmNodeList: &slurmapi.V0044NodeObjectList{
+				Items: []slurmapi.V0044Node{{
+					Name:   new(slurmNodeName),
+					State:  new([]slurmapi.V0044NodeState{slurmapi.V0044NodeStateIDLE, slurmapi.V0044NodeStateDRAIN}),
+					Reason: new("admin: replacing DIMM"),
+				}},
+			},
+			staleSlurmNode: &slurmapi.V0044Node{
+				Name:   new(slurmNodeName),
+				State:  new([]slurmapi.V0044NodeState{slurmapi.V0044NodeStateIDLE, slurmapi.V0044NodeStateDRAIN}),
+				Reason: new(slurmcontrol.FormatNodeReason("Node (kube-node-1) was cordoned")),
+			},
+			wantPodCordoned: false,
+			wantSlurmDrain:  true,
+			wantReasonSub:   "admin: replacing DIMM",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2091,6 +2139,22 @@ func TestNodeSetReconciler_syncCordon(t *testing.T) {
 				}
 			}
 			slurmClient := newFakeClientList(interceptorFuncs, tt.slurmNodeList)
+			if tt.staleSlurmNode != nil {
+				liveClient := slurmClient
+				slurmClient = sinterceptor.NewClient(liveClient, sinterceptor.Funcs{
+					Get: func(ctx context.Context, key slurmobject.ObjectKey, obj slurmobject.Object, opts ...slurmclient.GetOption) error {
+						if (&slurmclient.GetOptions{}).ApplyOptions(opts).RefreshCache {
+							return liveClient.Get(ctx, key, obj, opts...)
+						}
+						node, ok := obj.(*slurmapi.V0044Node)
+						if !ok {
+							return errors.New("unexpected object type")
+						}
+						*node = *tt.staleSlurmNode.DeepCopy()
+						return nil
+					},
+				})
+			}
 			clientMap := newClientMap(controller.Name, slurmClient)
 			kubeInterceptorFuncs := interceptor.Funcs{}
 			if tt.podPatchErr != nil {
@@ -2131,7 +2195,8 @@ func TestNodeSetReconciler_syncCordon(t *testing.T) {
 			}
 			sc := r.ClientMap.Get(mapKey)
 			require.NotNil(t, sc)
-			require.NoError(t, sc.Get(context.Background(), slurmclient.ObjectKey(slurmNodeName), gotNode))
+			opts := &slurmclient.GetOptions{RefreshCache: true}
+			require.NoError(t, sc.Get(context.Background(), slurmclient.ObjectKey(slurmNodeName), gotNode, opts))
 			require.Equal(t, tt.wantSlurmDrain, slurmutils.GetStateAsSet(gotNode.State).Has(slurmapi.V0044NodeStateDRAIN), "Slurm node DRAIN")
 			if tt.wantReasonSub != "" {
 				reason := ptr.Deref(gotNode.Reason, "")

@@ -266,6 +266,36 @@ func (r *realSlurmControl) MakeNodeDrain(ctx context.Context, nodeset *slinkyv1b
 	if err := slurmClient.Get(ctx, key, slurmNode); err != nil {
 		return err
 	}
+	if _, ok, err := drainRequest(ctx, slurmNode, reason, overrideReason); !ok {
+		return err
+	}
+
+	liveNode, ok, err := getLiveNode(ctx, slurmClient, slurmNode)
+	if !ok {
+		return err
+	}
+	newReason, ok, err := drainRequest(ctx, liveNode, reason, overrideReason)
+	if !ok {
+		return err
+	}
+
+	logger.V(1).Info("make slurm node drain",
+		"pod", klog.KObj(pod))
+	req := slurmapi.V0044UpdateNodeMsg{
+		State:  ptr.To([]slurmapi.V0044UpdateNodeMsgState{slurmapi.V0044UpdateNodeMsgStateDRAIN}),
+		Reason: ptr.To(newReason),
+	}
+	if err := slurmClient.Update(ctx, liveNode, req); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// drainRequest returns the reason to drain the Slurm node with, or false when
+// the node needs no drain request.
+func drainRequest(ctx context.Context, slurmNode *slurmapi.V0044Node, reason string, overrideReason bool) (string, bool, error) {
+	logger := log.FromContext(ctx)
 
 	nodeReason := ptr.Deref(slurmNode.Reason, "")
 	newReason := FormatNodeReason(reason)
@@ -277,26 +307,41 @@ func (r *realSlurmControl) MakeNodeDrain(ctx context.Context, nodeset *slinkyv1b
 	if slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateDRAIN) && nodeReason == newReason {
 		logger.V(1).Info("Node is already drained, skipping drain request",
 			"node", slurmNode.GetKey(), "nodeState", slurmNode.State, "nodeReason", nodeReason)
-		return nil
+		return "", false, nil
 	}
 
 	if slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateINVALIDREG) {
 		logger.V(1).Info("Node has INVALID_REG state, skipping drain request",
 			"node", slurmNode.GetKey(), "nodeState", slurmNode.State)
-		return ErrNodeInvalidReg
+		return "", false, ErrNodeInvalidReg
 	}
 
-	logger.V(1).Info("make slurm node drain",
-		"pod", klog.KObj(pod))
-	req := slurmapi.V0044UpdateNodeMsg{
-		State:  ptr.To([]slurmapi.V0044UpdateNodeMsgState{slurmapi.V0044UpdateNodeMsgStateDRAIN}),
-		Reason: ptr.To(newReason),
+	return newReason, true, nil
+}
+
+// getLiveNode reads the Slurm node again, refreshing the cache, before the
+// operator changes the node. The cached node can be a cache sync period old, so
+// it may miss a state set outside the operator since then. When the live node
+// has such a state and the cached node had not, getLiveNode returns false: the
+// request is dropped, and the next sync decides on the refreshed cache.
+func getLiveNode(ctx context.Context, slurmClient slurmclient.Client, cachedNode *slurmapi.V0044Node) (*slurmapi.V0044Node, bool, error) {
+	logger := log.FromContext(ctx)
+
+	liveNode := &slurmapi.V0044Node{}
+	opts := &slurmclient.GetOptions{
+		RefreshCache: true,
 	}
-	if err := slurmClient.Update(ctx, slurmNode, req); err != nil {
-		return err
+	if err := slurmClient.Get(ctx, cachedNode.GetKey(), liveNode, opts); err != nil {
+		return nil, false, err
 	}
 
-	return nil
+	if isNodeStateExternal(liveNode) && !isNodeStateExternal(cachedNode) {
+		logger.V(1).Info("Node state was set outside the operator after the cached read, skipping request",
+			"node", liveNode.GetKey(), "nodeState", liveNode.State, "nodeReason", ptr.Deref(liveNode.Reason, ""))
+		return nil, false, nil
+	}
+
+	return liveNode, true, nil
 }
 
 func FormatNodeReason(reason string) string {
@@ -319,18 +364,16 @@ func (r *realSlurmControl) MakeNodeUndrain(ctx context.Context, nodeset *slinkyv
 	if err := slurmClient.Get(ctx, key, slurmNode); err != nil {
 		return err
 	}
-
-	if !slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateDRAIN) ||
-		slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateUNDRAIN) {
-		logger.V(1).Info("Node is already undrained, skipping undrain request",
-			"node", slurmNode.GetKey(), "nodeState", slurmNode.State)
-		return nil
+	if ok, err := undrainRequest(ctx, slurmNode); !ok {
+		return err
 	}
 
-	if slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateINVALIDREG) {
-		logger.V(1).Info("Node has INVALID_REG state, skipping undrain request",
-			"node", slurmNode.GetKey(), "nodeState", slurmNode.State)
-		return ErrNodeInvalidReg
+	liveNode, ok, err := getLiveNode(ctx, slurmClient, slurmNode)
+	if !ok {
+		return err
+	}
+	if ok, err := undrainRequest(ctx, liveNode); !ok {
+		return err
 	}
 
 	// If the reason is not empty, prefix it with nodeReasonPrefix
@@ -345,11 +388,31 @@ func (r *realSlurmControl) MakeNodeUndrain(ctx context.Context, nodeset *slinkyv
 		State:  ptr.To([]slurmapi.V0044UpdateNodeMsgState{slurmapi.V0044UpdateNodeMsgStateUNDRAIN}),
 		Reason: ptr.To(prefixedReason),
 	}
-	if err := slurmClient.Update(ctx, slurmNode, req); err != nil {
+	if err := slurmClient.Update(ctx, liveNode, req); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// undrainRequest returns false when the Slurm node needs no undrain request.
+func undrainRequest(ctx context.Context, slurmNode *slurmapi.V0044Node) (bool, error) {
+	logger := log.FromContext(ctx)
+
+	if !slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateDRAIN) ||
+		slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateUNDRAIN) {
+		logger.V(1).Info("Node is already undrained, skipping undrain request",
+			"node", slurmNode.GetKey(), "nodeState", slurmNode.State)
+		return false, nil
+	}
+
+	if slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateINVALIDREG) {
+		logger.V(1).Info("Node has INVALID_REG state, skipping undrain request",
+			"node", slurmNode.GetKey(), "nodeState", slurmNode.State)
+		return false, ErrNodeInvalidReg
+	}
+
+	return true, nil
 }
 
 // IsNodeRegistered implements SlurmControlInterface.
@@ -446,13 +509,15 @@ func (r *realSlurmControl) IsNodeDownForUnresponsive(ctx context.Context, nodese
 		return false, err
 	}
 
+	return isNodeDownForUnresponsive(slurmNode), nil
+}
+
+func isNodeDownForUnresponsive(slurmNode *slurmapi.V0044Node) bool {
 	// Slurm sets unresponsive nodes as `State=DOWN`, `Reason+="Not responding"`.
 	// https://github.com/SchedMD/slurm/blob/slurm-25.05/src/slurmctld/ping_nodes.c#L243
 	isDown := slurmutils.GetStateAsSet(slurmNode.State).Has(slurmapi.V0044NodeStateDOWN)
 	reasonNotResponding := strings.Contains(ptr.Deref(slurmNode.Reason, ""), "Not responding")
-	wasUnresponsive := isDown && reasonNotResponding
-
-	return wasUnresponsive, nil
+	return isDown && reasonNotResponding
 }
 
 // IsNodeReasonOurs implements SlurmControlInterface.
@@ -472,14 +537,20 @@ func (r *realSlurmControl) IsNodeReasonOurs(ctx context.Context, nodeset *slinky
 		return false, err
 	}
 
+	return isNodeReasonOurs(slurmNode), nil
+}
+
+func isNodeReasonOurs(slurmNode *slurmapi.V0044Node) bool {
 	// The operator will always prefix the node reason.
 	// External sources may not have a prefix or a different one.
 	nodeReason := ptr.Deref(slurmNode.Reason, "")
-	if nodeReason != "" && !strings.HasPrefix(nodeReason, nodeReasonPrefix) {
-		return false, nil
-	}
+	return nodeReason == "" || strings.HasPrefix(nodeReason, nodeReasonPrefix)
+}
 
-	return true, nil
+// isNodeStateExternal reports whether a source other than the operator set the
+// Slurm node's state, which the cordon sync leaves as it is.
+func isNodeStateExternal(slurmNode *slurmapi.V0044Node) bool {
+	return !isNodeReasonOurs(slurmNode) || isNodeDownForUnresponsive(slurmNode)
 }
 
 type SlurmNodeStatus struct {

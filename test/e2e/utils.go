@@ -44,6 +44,7 @@ func getFeaturesFromConfig(install bool, runTests bool, config test.SlurmInstall
 			// scenario shares, so their scenario runs them and nothing else.
 			steps = append(steps, testSlurmNodeSetDaemonCordon(config.Namespace))
 			steps = append(steps, testSlurmNodeSetTopologySync(config.Namespace))
+			steps = append(steps, testSlurmNodeSetCordonKeepsSlurmDrain(config.Namespace))
 			return steps
 		}
 

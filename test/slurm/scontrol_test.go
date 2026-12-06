@@ -125,11 +125,12 @@ func TestFindNode(t *testing.T) {
 		{
 			name:   "drained node",
 			node:   "slinky-1",
-			output: `{"nodes": [{"name": "slinky-1", "address": "10.244.1.6", "state": ["IDLE", "DRAIN"]}]}`,
+			output: `{"nodes": [{"name": "slinky-1", "address": "10.244.1.6", "state": ["IDLE", "DRAIN"], "reason": "maintenance"}]}`,
 			want: &Node{
 				Name:    "slinky-1",
 				Address: "10.244.1.6",
 				State:   []slurmapi.V0044NodeState{slurmapi.V0044NodeStateIDLE, slurmapi.V0044NodeStateDRAIN},
+				Reason:  "maintenance",
 			},
 		},
 		{

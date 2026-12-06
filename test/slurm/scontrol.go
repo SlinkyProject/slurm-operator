@@ -37,6 +37,7 @@ type Node struct {
 	// State holds the base state and the state flags, for example IDLE and
 	// DRAIN.
 	State    []slurmapi.V0044NodeState
+	Reason   string
 	Topology string
 }
 
@@ -116,6 +117,7 @@ func findNode(name string, resp *slurmapi.V0044OpenapiNodesResp) (*Node, error) 
 			Name:     name,
 			Address:  ptr.Deref(node.Address, ""),
 			State:    ptr.Deref(node.State, nil),
+			Reason:   ptr.Deref(node.Reason, ""),
 			Topology: ptr.Deref(node.Topology, ""),
 		}, nil
 	}
