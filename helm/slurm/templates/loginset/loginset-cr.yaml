@@ -3,6 +3,7 @@ SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.
 SPDX-License-Identifier: Apache-2.0
 */}}
 
+{{- $slurmUser := include "slurm.slurmUser" . | fromYaml -}}
 {{- range $key, $loginset := $.Values.loginsets }}
 {{- $loginset = mergeOverwrite (dict) (deepCopy ($.Values.loginsetDefaults | default dict)) (deepCopy ($loginset | default dict)) -}}
 {{- if $loginset.enabled }}
@@ -15,7 +16,18 @@ SPDX-License-Identifier: Apache-2.0
 {{- $_ := set $podSpec "priorityClassName" $priorityClassName -}}
 {{- $podTemplate := dict "metadata" $metadata "spec" $podSpec -}}
 {{- $login := $loginset | dig "login" dict -}}
-{{- $initconf := $loginset | dig "initconf" dict }}
+{{- $initconf := $loginset | dig "initconf" dict -}}
+{{- $env := $initconf.env | default list -}}
+{{- $envNames := list -}}
+{{- range $env -}}
+  {{- $envNames = append $envNames .name -}}
+{{- end -}}
+{{- range $name, $id := dict "SLURM_USER_UID" $slurmUser.uid "SLURM_USER_GID" $slurmUser.gid -}}
+  {{- if not (has $name $envNames) -}}
+    {{- $env = append $env (dict "name" $name "value" (int64 $id | toString)) -}}
+  {{- end -}}
+{{- end -}}
+{{- $_ := set $initconf "env" $env }}
 ---
 apiVersion: slinky.slurm.net/v1beta1
 kind: LoginSet

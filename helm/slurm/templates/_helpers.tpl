@@ -55,6 +55,13 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
+Default Slurm account IDs for upgrades that reuse values from older charts.
+*/}}
+{{- define "slurm.slurmUser" -}}
+{{- mergeOverwrite (dict "uid" 401 "gid" 401) (.Values.slurmUser | default dict) | toYaml -}}
+{{- end -}}
+
+{{/*
 Format image reference from image object.
 */}}
 {{- define "slurm.format-image" -}}
