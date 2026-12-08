@@ -2139,8 +2139,11 @@ func (r *NodeSetReconciler) syncSlurmReservation(
 		if !controllerutil.ContainsFinalizer(nodeset, slinkyv1beta1.FinalizerNodeSetReservation) {
 			return nil
 		}
-		err := r.slurmControl.DeleteReservationForNodeSet(ctx, nodeset)
-		if err != nil && !errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
+		if err := r.slurmControl.DeleteReservationForNodeSet(ctx, nodeset); err != nil {
+			if errors.Is(err, slurmcontrol.ErrNoSlurmClient) {
+				// Nothing was deleted. Keep the finalizer so cleanup is retried.
+				return nil
+			}
 			return err
 		}
 		return r.removeReservationFinalizerIfNeeded(ctx, nodeset)

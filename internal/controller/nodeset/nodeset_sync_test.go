@@ -857,6 +857,7 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 		name            string
 		finalizers      []string
 		failing         bool
+		noClient        bool
 		wantErr         bool
 		wantFinalizers  []string
 		wantReservation bool
@@ -864,6 +865,13 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 		{
 			name:            "no finalizer skips reservation lookup",
 			failing:         true,
+			wantReservation: true,
+		},
+		{
+			name:            "finalizer is kept without Slurm client so cleanup is retried",
+			finalizers:      []string{slinkyv1beta1.FinalizerNodeSetReservation},
+			noClient:        true,
+			wantFinalizers:  []string{slinkyv1beta1.FinalizerNodeSetReservation},
 			wantReservation: true,
 		},
 		{
@@ -890,7 +898,11 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 			failing := &atomic.Bool{}
 			failing.Store(tt.failing)
 			sclient := newFakeClientReservationOutage(failing, reservationList)
-			r := newNodeSetController(kubeClient, newClientMap(controller.Name, sclient))
+			clientMap := newClientMap(controller.Name, sclient)
+			if tt.noClient {
+				clientMap = clientmap.NewClientMap()
+			}
+			r := newNodeSetController(kubeClient, clientMap)
 
 			err := r.syncSlurmReservation(ctx, nodeset, nil)
 			if tt.wantErr {
@@ -899,6 +911,14 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tt.wantFinalizers, nodeset.Finalizers)
+
+			if tt.noClient {
+				// Cleanup must complete once the Slurm client is back.
+				r.slurmControl = slurmcontrol.NewSlurmControl(newClientMap(controller.Name, sclient))
+				require.NoError(t, r.syncSlurmReservation(ctx, nodeset, nil))
+				require.Empty(t, nodeset.Finalizers)
+				tt.wantReservation = false
+			}
 
 			failing.Store(false)
 			err = sclient.Get(ctx, "SlurmOperatorMaint-foo", &slurmapi.V0044ReservationInfo{})
