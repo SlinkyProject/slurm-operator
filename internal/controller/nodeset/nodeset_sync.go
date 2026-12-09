@@ -1556,7 +1556,7 @@ func (r *NodeSetReconciler) processCondemned(
 	if !isDrained {
 		logger.V(2).Info("NodeSet Pod is draining, pending termination for scale-in")
 		reason := fmt.Sprintf("Pod (%s) is pending termination for scale-in", klog.KObj(pod))
-		err := r.makePodCondemnedAndDrain(ctx, nodeset, pod, reason, true)
+		err := r.makePodCondemnedAndDrain(ctx, nodeset, pod, reason, false)
 		if err != nil {
 			return err
 		}
