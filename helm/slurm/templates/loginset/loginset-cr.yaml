@@ -63,7 +63,7 @@ spec:
     {{- include "slurm.format-container" $login | nindent 4 }}
   {{- include "slurm.format-podTemplate" $podTemplate | nindent 2 }}
   initconf:
-    {{- $_ := set $initconf "imagePullPolicy" ($initconf | dig "imagePullPolicy" "" | default $.Values.imagePullPolicy) -}}
+    {{- include "slurm.inherit-image" (dict "container" $initconf "main" $login) }}
     {{- include "slurm.format-container" $initconf | nindent 4 }}
   {{- with $loginset | dig "service" dict }}
   service:

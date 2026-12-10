@@ -25,10 +25,6 @@ nodesets:
     image:
       repository: ghcr.io/slinkyproject/slurmd
       tag: 25.05-ubuntu24.04
-    logfile:
-      image:
-        repository: docker.io/library/alpine
-        tag: latest
 
 # Slurm controller configuration
 controller:

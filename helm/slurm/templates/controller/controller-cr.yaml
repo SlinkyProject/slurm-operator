@@ -110,10 +110,10 @@ spec:
     {{- include "slurm.format-container" $slurmctld | nindent 4 }}
   inplaceReconfigure: {{ .Values.controller.inplaceReconfigure }}
   reconfigure:
-    {{- $_ := set $reconfigure "imagePullPolicy" (get $reconfigure "imagePullPolicy" | default $.Values.imagePullPolicy) -}}
+    {{- include "slurm.inherit-image" (dict "container" $reconfigure "main" $slurmctld) }}
     {{- include "slurm.format-container" $reconfigure | nindent 4 }}
   logfile:
-    {{- $_ := set $logfile "imagePullPolicy" (get $logfile "imagePullPolicy" | default $.Values.imagePullPolicy) -}}
+    {{- include "slurm.inherit-image" (dict "container" $logfile "main" $slurmctld) }}
     {{- include "slurm.format-container" $logfile | nindent 4 }}
   {{- include "slurm.format-podTemplate" $podTemplate | nindent 2 }}
   {{- with .Values.controller.ha }}
