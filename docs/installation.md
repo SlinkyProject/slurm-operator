@@ -237,6 +237,10 @@ slurm-worker-slinky-0                 2/2     Running   0          2m
 > The quick-start values create a controller, REST API, and one NodeSet pod.
 > Accounting and LoginSets appear only when separately enabled and configured.
 
+> [!NOTE]
+> Slurm uses IPv4 by default. See [IPv6 and Dual-Stack Networking] to enable
+> IPv6.
+
 ### Controller Persistence
 
 By default, the Slurm controller (slurmctld) pod will store its
@@ -682,6 +686,7 @@ crw-rw-rw- 1 root root 509, 1 Apr 20 17:08 /dev/nvidia-caps-imex-channels/channe
 [gres]: https://slurm.schedmd.com/gres.html
 [grestypes]: https://slurm.schedmd.com/slurm.conf.html#OPT_GresTypes
 [imex]: https://docs.nvidia.com/multi-node-nvlink-systems/imex-guide/overview.html
+[ipv6 and dual-stack networking]: usage/ipv6.md
 [mariadb-operator]: https://github.com/mariadb-operator/mariadb-operator/blob/main/docs/helm.md
 [mysql-operator]: https://dev.mysql.com/doc/mysql-operator/en/mysql-operator-installation-helm.html
 [nvidia-gpu-operator]: https://github.com/NVIDIA/gpu-operator
