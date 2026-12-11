@@ -20,6 +20,7 @@ tests:
               tag: v1.2.3
     asserts:
       - matchSnapshot: {}
+
   - it: should set imagePullSecrets
     set:
       imagePullSecrets:
@@ -35,6 +36,7 @@ tests:
       - equal:
           path: spec.template.spec.imagePullSecrets[1].name
           value: docker-secret-2
+
   - it: should set resourceSettings
     set:
       loginsets:
@@ -58,6 +60,7 @@ tests:
             requests:
               cpu: "1"
               memory: "2"
+
   - it: should add nodeSelector
     set:
       loginsets:
@@ -70,6 +73,7 @@ tests:
       - equal:
           path: spec.template.spec.nodeSelector["beta.kubernetes.io/os"]
           value: linux
+
   - it: should set affinity
     set:
       loginsets:
@@ -89,6 +93,7 @@ tests:
       - equal:
           path: spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].values[0]
           value: x86_64
+
   - it: should add tolerations
     set:
       loginsets:
@@ -104,6 +109,7 @@ tests:
       - equal:
           path: spec.template.spec.tolerations[0].key
           value: test
+
   - it: should add topologySpreadConstraints
     set:
       loginsets:
@@ -121,6 +127,7 @@ tests:
       - equal:
           path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels.foo
           value: bar
+
   - it: should set strategy
     set:
       loginsets:
@@ -141,6 +148,7 @@ tests:
       - equal:
           path: spec.strategy.rollingUpdate.maxSurge
           value: 0
+
   - it: should not use priority class
     set:
       priorityClass:
@@ -153,6 +161,7 @@ tests:
       - equal:
           path: spec.template.spec.priorityClassName
           value: ""
+
   - it: should use priority class
     set:
       priorityClass:
@@ -165,6 +174,7 @@ tests:
       - equal:
           path: spec.template.spec.priorityClassName
           value: slurm-priorityclass
+
   - it: should override priority class
     set:
       priorityClass:
@@ -179,6 +189,7 @@ tests:
       - equal:
           path: spec.template.spec.priorityClassName
           value: foo-priorityclass
+
   - it: should deploy multiple loginsets
     set:
       loginsets:
@@ -199,6 +210,7 @@ tests:
           count: 2
       - isKind:
           of: LoginSet
+
   - it: should format repository and tag on login
     set:
       loginsets:
@@ -213,6 +225,7 @@ tests:
       - equal:
           path: spec.login.image
           value: registry.example.com/org/login:24.11.0
+
   - it: should format repository and digest on login
     set:
       loginsets:
@@ -227,6 +240,7 @@ tests:
       - equal:
           path: spec.login.image
           value: registry.example.com/org/login@sha256:abcdef0123456789
+
   - it: should prefer digest over tag when both are set on login
     set:
       loginsets:
@@ -241,6 +255,25 @@ tests:
       - equal:
           path: spec.login.image
           value: registry.example.com/org/login@sha256:abcdef0123456789
+
+  - it: should default initconf image and pull policy to login
+    set:
+      loginsets:
+        slinky:
+          enabled: true
+          login:
+            imagePullPolicy: Always
+            image:
+              repository: registry.example.com/org/login
+              tag: "24.11.0"
+    asserts:
+      - equal:
+          path: spec.initconf.image
+          value: registry.example.com/org/login:24.11.0
+      - equal:
+          path: spec.initconf.imagePullPolicy
+          value: Always
+
   - it: should format repository and tag on initconf
     set:
       loginsets:
@@ -255,6 +288,7 @@ tests:
       - equal:
           path: spec.initconf.image
           value: registry.example.com/org/initconf:24.11.0
+
   - it: should format repository and digest on initconf
     set:
       loginsets:
@@ -269,6 +303,7 @@ tests:
       - equal:
           path: spec.initconf.image
           value: registry.example.com/org/initconf@sha256:abcdef0123456789
+
   - it: should omit deprecated ssh fields by default
     set:
       loginsets:
@@ -279,6 +314,7 @@ tests:
           path: spec.extraSshdConfig
       - notExists:
           path: spec.sssdConfRef
+
   - it: should pass extraSshdConfig when set
     set:
       loginsets:
@@ -293,6 +329,7 @@ tests:
           value: |
             UsePAM yes
             PasswordAuthentication yes
+
   - it: should reference sssd.conf when sssd.conf is set
     set:
       loginsets:
@@ -308,6 +345,7 @@ tests:
           value:
             name: test-release-slurm-sssd-conf
             key: sssd.conf
+
   - it: should reference sssd.secretRef when set
     set:
       loginsets:
@@ -323,6 +361,7 @@ tests:
           value:
             name: my-sssd-secret
             key: my-sssd.conf
+
   - it: should prefer digest over tag when both are set on initconf
     set:
       loginsets:
@@ -337,6 +376,7 @@ tests:
       - equal:
           path: spec.initconf.image
           value: registry.example.com/org/initconf@sha256:abcdef0123456789
+
   - it: should pass default Slurm IDs to login initialization
     set:
       loginsets:
@@ -353,6 +393,7 @@ tests:
           content:
             name: SLURM_USER_GID
             value: "401"
+
   - it: should pass custom Slurm IDs to login initialization
     set:
       slurmUser:
@@ -372,6 +413,7 @@ tests:
           content:
             name: SLURM_USER_GID
             value: "5678"
+
   - it: should preserve login initialization environment overrides
     set:
       slurmUser:
@@ -402,6 +444,7 @@ tests:
               value: kept
             - name: SLURM_USER_GID
               value: "5678"
+
   - it: should default Slurm IDs when upgrading without slurmUser values
     set:
       slurmUser: null
@@ -417,6 +460,7 @@ tests:
           content:
             name: SLURM_USER_GID
             value: "401"
+
   - it: should pass GID zero to login initialization
     set:
       slurmUser.gid: 0

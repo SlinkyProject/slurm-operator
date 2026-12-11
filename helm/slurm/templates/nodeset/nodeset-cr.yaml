@@ -61,7 +61,7 @@ spec:
     {{- $_ := set $slurmd "imagePullPolicy" (get $slurmd "imagePullPolicy" | default $.Values.imagePullPolicy) -}}
     {{- include "slurm.format-container" $slurmd | nindent 4 }}
   logfile:
-    {{- $_ := set $logfile "imagePullPolicy" (get $logfile "imagePullPolicy" | default $.Values.imagePullPolicy) -}}
+    {{- include "slurm.inherit-image" (dict "container" $logfile "main" $slurmd) }}
     {{- include "slurm.format-container" $logfile | nindent 4 }}
   {{- include "slurm.format-podTemplate" $podTemplate | nindent 2 }}
   {{- /* === DEPRECATED SECTION START : Use scaleStrategy instead === */}}

@@ -19,7 +19,7 @@ manifest should match snapshot:
             value: "401"
           - name: SLURM_USER_UID
             value: "401"
-        image: docker.io/library/alpine:latest
+        image: ghcr.io/slinkyproject/login:v1.2.3
         imagePullPolicy: IfNotPresent
         resources: {}
       login:

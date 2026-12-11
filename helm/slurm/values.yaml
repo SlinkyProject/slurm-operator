@@ -241,12 +241,11 @@ controller:
   inplaceReconfigure: false
   # Reconfigure container configurations.
   reconfigure:
-    # -- (string \| object) The image to use.
+    # -- (string \| object) The image to use. When unset, the slurmctld image is used.
     # Ref: https://kubernetes.io/docs/concepts/containers/images/#image-names
-    image:
-      repository: ghcr.io/slinkyproject/slurmctld
-      tag: 26.05-ubuntu26.04
-      digest: null
+    image: {}
+      # repository: ghcr.io/slinkyproject/slurmctld
+      # tag: 26.05-ubuntu26.04
     # -- The container resource limits and requests.
     # Ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container
     resources: {}
@@ -255,12 +254,11 @@ controller:
       #   memory: 128Mi
   # LogFile sidecar configurations.
   logfile:
-    # -- (string \| object) The image to use.
+    # -- (string \| object) The image to use. When unset, the slurmctld image is used.
     # Ref: https://kubernetes.io/docs/concepts/containers/images/#image-names
-    image:
-      repository: docker.io/library/alpine
-      tag: latest
-      digest: null
+    image: {}
+      # repository: ghcr.io/slinkyproject/slurmctld
+      # tag: 26.05-ubuntu26.04
     # -- The container resource limits and requests.
     # Ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container
     resources: {}
@@ -647,12 +645,11 @@ loginsetDefaults:
       #   mountPath: /home
   # InitConf container configurations.
   initconf:
-    # -- (string \| object) The image to use.
+    # -- (string \| object) The image to use. When unset, the login image is used.
     # Ref: https://kubernetes.io/docs/concepts/containers/images/#image-names
-    image:
-      repository: docker.io/library/alpine
-      tag: latest
-      digest: null
+    image: {}
+      # repository: ghcr.io/slinkyproject/login
+      # tag: 26.05-ubuntu26.04
     # -- The container resource limits and requests.
     # Ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container
     resources: {}
@@ -775,12 +772,11 @@ nodesetDefaults:
       #         scontrol update nodename=$(hostname) state=down reason='slurm-operator: Pod is terminating'
   # LogFile sidecar configurations.
   logfile:
-    # -- (string \| object) The image to use.
+    # -- (string \| object) The image to use. When unset, the slurmd image is used.
     # Ref: https://kubernetes.io/docs/concepts/containers/images/#image-names
-    image:
-      repository: docker.io/library/alpine
-      tag: latest
-      digest: null
+    image: {}
+      # repository: ghcr.io/slinkyproject/slurmd
+      # tag: 26.05-ubuntu26.04
     # -- The container resource limits and requests.
     # Ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container
     resources: {}

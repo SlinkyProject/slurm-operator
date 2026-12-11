@@ -14,7 +14,7 @@ manifest should match snapshot:
       controllerRef:
         name: test-release-slurm
       logfile:
-        image: docker.io/library/alpine:latest
+        image: ghcr.io/slinkyproject/slurmd:v1.2.3
         imagePullPolicy: IfNotPresent
         resources: {}
       oversubscribeNode: false

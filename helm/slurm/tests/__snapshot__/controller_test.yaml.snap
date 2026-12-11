@@ -22,7 +22,7 @@ manifest should match snapshot:
         key: jwt.key
         name: test-release-slurm-auth-jwt
       logfile:
-        image: docker.io/library/alpine:latest
+        image: ghcr.io/slinkyproject/slurmctld:v1.2.3
         imagePullPolicy: IfNotPresent
         resources: {}
       metrics:
