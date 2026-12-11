@@ -56,7 +56,7 @@ func TestBuilder_BuildRestapi(t *testing.T) {
 					},
 				},
 			},
-			wantArgs: []string{"-s", "openapi/slurmctld", "0.0.0.0:6820"},
+			wantArgs: []string{"-s", "openapi/slurmctld", "[::]:6820"},
 		},
 		{
 			name: "with accounting",
@@ -86,7 +86,7 @@ func TestBuilder_BuildRestapi(t *testing.T) {
 					},
 				},
 			},
-			wantArgs: []string{"0.0.0.0:6820"},
+			wantArgs: []string{"[::]:6820"},
 		},
 		{
 			name: "failure",

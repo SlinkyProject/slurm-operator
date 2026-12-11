@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -64,6 +65,7 @@ func TestBuilder_BuildClusterWorkerService(t *testing.T) {
 			require.Equal(t, common.SlurmClusterWorkerServiceName(tt.args.nodeset.Spec.ControllerRef.Name), got.Name)
 			require.Empty(t, got.OwnerReferences)
 			require.Equal(t, corev1.ClusterIPNone, got.Spec.ClusterIP)
+			require.Equal(t, ptr.To(corev1.IPFamilyPolicyPreferDualStack), got.Spec.IPFamilyPolicy)
 			require.Len(t, got.Spec.Ports, 1)
 			require.Equal(t, int32(common.SlurmdPort), got.Spec.Ports[0].Port)
 		})
