@@ -11,6 +11,7 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"k8s.io/utils/set"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -62,6 +63,18 @@ func TestBuilder_BuildService(t *testing.T) {
 							{Name: "foo", Port: 0},
 							{Name: "bar", Port: 1},
 						},
+					},
+					Headless: true,
+				},
+				owner: &appsv1.Deployment{},
+			},
+		},
+		{
+			name: "headless with explicit IP family policy",
+			args: args{
+				opts: ServiceOpts{
+					ServiceSpec: corev1.ServiceSpec{
+						IPFamilyPolicy: ptr.To(corev1.IPFamilyPolicySingleStack),
 					},
 					Headless: true,
 				},
@@ -125,6 +138,13 @@ func TestBuilder_BuildService(t *testing.T) {
 
 			case tt.args.opts.Headless && got.Spec.ClusterIP != corev1.ClusterIPNone:
 				t.Errorf("Headless enabled but `ClusterIP != %s`", corev1.ClusterIPNone)
+			}
+			wantPolicy := tt.args.opts.IPFamilyPolicy
+			if tt.args.opts.Headless && wantPolicy == nil {
+				wantPolicy = ptr.To(corev1.IPFamilyPolicyPreferDualStack)
+			}
+			if !apiequality.Semantic.DeepEqual(got.Spec.IPFamilyPolicy, wantPolicy) {
+				t.Errorf("IPFamilyPolicy = %v , want = %v", ptr.Deref(got.Spec.IPFamilyPolicy, ""), ptr.Deref(wantPolicy, ""))
 			}
 		})
 	}

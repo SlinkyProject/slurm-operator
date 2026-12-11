@@ -292,9 +292,9 @@ func testSlurmRestAPI(namespace string, withAccounting bool) types.Feature {
 			args := []string{"get", "deployment", "-n", namespace, "slurm-restapi", "-o", `jsonpath="{.spec.template.spec.containers[0].args}"`}
 			var wants string
 			if withAccounting {
-				wants = `"["0.0.0.0:6820"]"`
+				wants = `"["[::]:6820"]"`
 			} else {
-				wants = `"["-s","openapi/slurmctld","0.0.0.0:6820"]"`
+				wants = `"["-s","openapi/slurmctld","[::]:6820"]"`
 			}
 
 			cmd := exec.Command(command, args...)
