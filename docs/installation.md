@@ -119,6 +119,10 @@ slurm-worker-slinky-0                 2/2     Running   0          2m
 > [!NOTE]
 > The above output is with all Slurm components enabled and configured properly.
 
+> [!NOTE]
+> Slurm uses IPv4 by default. See [IPv6 and Dual-Stack Networking] to enable
+> IPv6.
+
 ### Controller Persistence
 
 By default, the Slurm controller (slurmctld) pod will store its
@@ -378,6 +382,7 @@ nodesets:
 [dra]: https://kubernetes.io/docs/concepts/scheduling-eviction/dynamic-resource-allocation/
 [gres]: https://slurm.schedmd.com/gres.html
 [grestypes]: https://slurm.schedmd.com/slurm.conf.html#OPT_GresTypes
+[ipv6 and dual-stack networking]: usage/ipv6.md
 [mariadb-operator]: https://github.com/mariadb-operator/mariadb-operator/blob/main/docs/helm.md
 [mysql-operator]: https://dev.mysql.com/doc/mysql-operator/en/mysql-operator-installation-helm.html
 [nvidia-gpu-operator]: https://github.com/NVIDIA/gpu-operator

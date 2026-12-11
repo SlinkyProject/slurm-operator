@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	slinkyv1beta1 "github.com/SlinkyProject/slurm-operator/api/v1beta1"
@@ -48,6 +49,10 @@ func (b *CommonBuilder) BuildService(opts ServiceOpts, owner metav1.Object) (*co
 	if opts.Headless {
 		out.Spec.ClusterIP = corev1.ClusterIPNone
 		out.Spec.PublishNotReadyAddresses = true
+		// Headless DNS only has records for the Service's IP families; IPv6-only Slurm needs the IPv6 ones.
+		if out.Spec.IPFamilyPolicy == nil {
+			out.Spec.IPFamilyPolicy = ptr.To(corev1.IPFamilyPolicyPreferDualStack)
+		}
 	}
 
 	if err := controllerutil.SetControllerReference(owner, out, b.client.Scheme()); err != nil {

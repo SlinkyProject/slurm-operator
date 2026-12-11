@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -69,6 +70,9 @@ func TestBuilder_BuildClusterWorkerService(t *testing.T) {
 
 			case got.Spec.ClusterIP != corev1.ClusterIPNone:
 				t.Errorf("Service.Spec.ClusterIP = %v, want headless service", got.Spec.ClusterIP)
+
+			case ptr.Deref(got.Spec.IPFamilyPolicy, "") != corev1.IPFamilyPolicyPreferDualStack:
+				t.Errorf("Service.Spec.IPFamilyPolicy = %v, want %v", ptr.Deref(got.Spec.IPFamilyPolicy, ""), corev1.IPFamilyPolicyPreferDualStack)
 
 			case len(got.Spec.Ports) != 1 || got.Spec.Ports[0].Port != common.SlurmdPort:
 				t.Errorf("Service.Spec.Ports = %v, want single port %d", got.Spec.Ports, common.SlurmdPort)
