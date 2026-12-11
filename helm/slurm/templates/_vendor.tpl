@@ -70,6 +70,10 @@ slurm.deepMergeList
 Merge two lists. Items with the same merge id are deep-merged; others append.
 Order: keyed items from left (updated by right), new keyed items from right,
 then non-keyed left items, then non-keyed right items.
+
+Left items may share a merge id (e.g. several subPath volumeMounts of one
+volume). Only the first one is a merge target; the others are kept as they
+are, in place.
 */}}
 {{- define "slurm.deepMergeList" -}}
 {{- $left := index . 0 -}}
@@ -78,15 +82,19 @@ then non-keyed left items, then non-keyed right items.
 {{- if kindIs "invalid" $right -}}{{- $right = list -}}{{- end -}}
 
 {{- $mergedById := dict -}}
-{{- $orderedIds := list -}}
+{{- $ordered := list -}}
 {{- $leftExtras := list -}}
 {{- $rightExtras := list -}}
 
 {{- range $item := $left -}}
   {{- $id := include "slurm.itemMergeId" $item -}}
   {{- if and (ne $id "") (kindIs "map" $item) -}}
-    {{- $_ := set $mergedById $id $item -}}
-    {{- $orderedIds = append $orderedIds $id -}}
+    {{- if hasKey $mergedById $id -}}
+      {{- $ordered = append $ordered (dict "item" $item) -}}
+    {{- else -}}
+      {{- $_ := set $mergedById $id $item -}}
+      {{- $ordered = append $ordered (dict "id" $id) -}}
+    {{- end -}}
   {{- else -}}
     {{- $leftExtras = append $leftExtras $item -}}
   {{- end -}}
@@ -101,7 +109,7 @@ then non-keyed left items, then non-keyed right items.
       {{- $_ := set $mergedById $id $combined._v -}}
     {{- else -}}
       {{- $_ := set $mergedById $id $item -}}
-      {{- $orderedIds = append $orderedIds $id -}}
+      {{- $ordered = append $ordered (dict "id" $id) -}}
     {{- end -}}
   {{- else -}}
     {{- $rightExtras = append $rightExtras $item -}}
@@ -109,8 +117,12 @@ then non-keyed left items, then non-keyed right items.
 {{- end -}}
 
 {{- $out := list -}}
-{{- range $id := $orderedIds -}}
-  {{- $out = append $out (get $mergedById $id) -}}
+{{- range $slot := $ordered -}}
+  {{- if hasKey $slot "id" -}}
+    {{- $out = append $out (get $mergedById $slot.id) -}}
+  {{- else -}}
+    {{- $out = append $out $slot.item -}}
+  {{- end -}}
 {{- end -}}
 {{- range $item := $leftExtras -}}
   {{- $out = append $out $item -}}
