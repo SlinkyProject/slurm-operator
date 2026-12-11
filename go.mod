@@ -1,6 +1,6 @@
 module github.com/SlinkyProject/slurm-operator
 
-go 1.26.11
+go 1.27.5
 
 require (
 	github.com/SlinkyProject/slurm-client v1.3.0
