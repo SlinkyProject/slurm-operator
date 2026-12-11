@@ -200,6 +200,54 @@ tests:
             name: dcgm-job-mapping
             mountPath: /var/lib/dcgm-exporter/job-mapping
 
+  - it: should keep nodeset volumeMounts that share a volume name when the dcgm patch applies
+    template: nodeset/nodeset-cr.yaml
+    set:
+      vendor:
+        nvidia:
+          dcgm:
+            enabled: true
+            jobMappingDir: /var/lib/dcgm-exporter/job-mapping
+      nodesets:
+        slinky:
+          enabled: true
+          slurmd:
+            image:
+              tag: v1.2.3
+            resources:
+              limits:
+                nvidia.com/gpu: "8"
+            volumeMounts:
+              - name: cfg
+                mountPath: /etc/a.conf
+                subPath: a.conf
+              - name: cfg
+                mountPath: /etc/b.conf
+                subPath: b.conf
+              - name: cfg
+                mountPath: /etc/c.conf
+                subPath: c.conf
+          podSpec:
+            volumes:
+              - name: cfg
+                configMap:
+                  name: my-config
+    asserts:
+      - equal:
+          path: spec.slurmd.volumeMounts
+          value:
+            - name: cfg
+              mountPath: /etc/a.conf
+              subPath: a.conf
+            - name: cfg
+              mountPath: /etc/b.conf
+              subPath: b.conf
+            - name: cfg
+              mountPath: /etc/c.conf
+              subPath: c.conf
+            - name: dcgm-job-mapping
+              mountPath: /var/lib/dcgm-exporter/job-mapping
+
   - it: should not mount dcgm job-mapping volume on nodeset when enabled but no GPUs allocated
     template: nodeset/nodeset-cr.yaml
     set:
