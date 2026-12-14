@@ -178,7 +178,10 @@ NodeName=node-0
    Reason=slurm-operator: GPU ECC error detected
 ```
 
-To clean up after uncordoning:
+The operator only reads Kubernetes nodes, so the annotation stays until whoever
+set it removes it. A leftover annotation becomes the drain reason of the node's
+next cordon, in place of any propagated node conditions. To clean up after
+uncordoning:
 
 ```sh
 kubectl uncordon <node>
@@ -338,7 +341,8 @@ that path must drain and retire the pod.
 
 External health checkers can integrate with NodeSets using Kubernetes node
 annotations and cordon/uncordon operations. The operator handles the Slurm-side
-drain lifecycle automatically.
+drain lifecycle automatically. The health checker owns the `node-cordon-reason`
+annotation it sets, and removes it after uncordoning the node.
 
 The end-to-end flow for a hardware error detection and recovery cycle:
 
@@ -359,12 +363,20 @@ sequenceDiagram
 
     note over HC: Repair hardware
     HC->>KAPI: Uncordon node
+    HC->>KAPI: Remove node-cordon-reason annotation
     KAPI-->>NS: Watch event triggers reconcile
     NS->>SAPI: Undrain Slurm nodes
 ```
 
 See [Override with Node Annotation](#override-with-node-annotation) and
 [Cordoning Pods](#cordoning-pods) for the kubectl commands used in each step.
+
+The annotation holds one reason from one owner. When several tools report
+problems on the same nodes, consider node conditions instead: each tool sets its
+own condition type to `True` while its problem lasts and back to `False` once it
+is fixed, and the operator joins the `True` conditions listed in
+`propagatedNodeConditions` into the Slurm node drain reason. See
+[Dynamically from Node Conditions](#dynamically-from-node-conditions).
 
 ## Node Identity
 
