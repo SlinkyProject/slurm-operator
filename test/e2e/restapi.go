@@ -86,9 +86,9 @@ func testSlurmRestAPI(namespace string, withAccounting bool) types.Feature {
 			return ctx
 		}).
 		Assess("slurmrestd container args match expectations", func(ctx context.Context, t *testing.T, config *envconf.Config) context.Context {
-			wants := []string{"-s", "openapi/slurmctld", "0.0.0.0:6820"}
+			wants := []string{"-s", "openapi/slurmctld", "[::]:6820"}
 			if withAccounting {
-				wants = []string{"0.0.0.0:6820"}
+				wants = []string{"[::]:6820"}
 			}
 
 			deployment := &appsv1.Deployment{}
