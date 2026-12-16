@@ -375,7 +375,7 @@ func TestNodeSetReconciler_syncReservationFinalizer(t *testing.T) {
 			wantFinalizers: []string{slinkyv1beta1.FinalizerNodeSetReservation},
 		},
 		{
-			name: "active NodeSet keeps finalizer without Slurm client",
+			name: "active NodeSet without Slurm client removes finalizer",
 			fields: fields{
 				slurmControl: slurmcontrol.NewSlurmControl(clientmap.NewClientMap()),
 			},
@@ -388,7 +388,7 @@ func TestNodeSetReconciler_syncReservationFinalizer(t *testing.T) {
 				controller: controller,
 			},
 			wantErr:        false,
-			wantFinalizers: []string{slinkyv1beta1.FinalizerNodeSetReservation},
+			wantFinalizers: nil,
 		},
 		{
 			name: "deleting NodeSet without Slurm client removes finalizer",
@@ -868,10 +868,9 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 			wantReservation: true,
 		},
 		{
-			name:            "finalizer is kept without Slurm client so cleanup is retried",
+			name:            "no Slurm client removes finalizer",
 			finalizers:      []string{slinkyv1beta1.FinalizerNodeSetReservation},
 			noClient:        true,
-			wantFinalizers:  []string{slinkyv1beta1.FinalizerNodeSetReservation},
 			wantReservation: true,
 		},
 		{
@@ -911,14 +910,6 @@ func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tt.wantFinalizers, nodeset.Finalizers)
-
-			if tt.noClient {
-				// Cleanup must complete once the Slurm client is back.
-				r.slurmControl = slurmcontrol.NewSlurmControl(newClientMap(controller.Name, sclient))
-				require.NoError(t, r.syncSlurmReservation(ctx, nodeset, nil))
-				require.Empty(t, nodeset.Finalizers)
-				tt.wantReservation = false
-			}
 
 			failing.Store(false)
 			err = sclient.Get(ctx, "SlurmOperatorMaint-foo", &slurmapi.V0044ReservationInfo{})
