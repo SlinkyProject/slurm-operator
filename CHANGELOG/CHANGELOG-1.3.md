@@ -1,3 +1,23 @@
+## v1.3.1
+
+### Fixed
+
+- GO-2026-6974 GO-2026-6974 GO-2026-6975.
+- Slurm drain reason now follows propagated node condition changes.
+- NodeSet's default preStop no longer additionally marks the terminating Slurm
+  node as drain.
+- Fixed cases where the operator and slurmd preStop did not preserve the
+  existing node reason if present.
+- GO-2026-7037 GO-2026-7038 GO-2026-7039 GO-2026-7049 GO-2026-7051 GO-2026-7051
+  GO-2026-7052 GO-2026-7052.
+- Helm vendor patches no longer collapse NodeSet volumeMounts sharing a name.
+- Allow slurmrestd to listen on IPv6 when EnableIPv6 is set.
+- Reservation API errors no longer block NodeSet scale-up and status updates.
+
+### Changed
+
+- Building from source now requires Go 1.27.5 or later.
+
 ## v1.3.0
 
 ### Added
