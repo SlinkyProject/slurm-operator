@@ -3,7 +3,7 @@ module github.com/SlinkyProject/slurm-operator
 go 1.27.5
 
 require (
-	github.com/SlinkyProject/slurm-client v1.2.5
+	github.com/SlinkyProject/slurm-client v1.2.6
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/go-cmp v0.7.0
 	github.com/mariadb-operator/mariadb-operator v0.38.1
