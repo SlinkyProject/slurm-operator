@@ -133,7 +133,7 @@ For complete license texts, please refer to the source repositories or the LICEN
 
 ### github.com/go-openapi/swag/conv
 - Name: github.com/go-openapi/swag/conv
-- Version: v0.25.5
+- Version: v0.27.1
 - License: Apache-2.0
 
 ### github.com/go-openapi/swag/fileutils
@@ -148,7 +148,7 @@ For complete license texts, please refer to the source repositories or the LICEN
 
 ### github.com/go-openapi/swag/jsonutils
 - Name: github.com/go-openapi/swag/jsonutils
-- Version: v0.25.5
+- Version: v0.27.1
 - License: Apache-2.0
 
 ### github.com/go-openapi/swag/loading
@@ -166,6 +166,11 @@ For complete license texts, please refer to the source repositories or the LICEN
 - Version: v0.25.5
 - License: Apache-2.0
 
+### github.com/go-openapi/swag/pools
+- Name: github.com/go-openapi/swag/pools
+- Version: v0.27.1
+- License: Apache-2.0
+
 ### github.com/go-openapi/swag/stringutils
 - Name: github.com/go-openapi/swag/stringutils
 - Version: v0.25.5
@@ -173,12 +178,12 @@ For complete license texts, please refer to the source repositories or the LICEN
 
 ### github.com/go-openapi/swag/typeutils
 - Name: github.com/go-openapi/swag/typeutils
-- Version: v0.25.5
+- Version: v0.27.1
 - License: Apache-2.0
 
 ### github.com/go-openapi/swag/yamlutils
 - Name: github.com/go-openapi/swag/yamlutils
-- Version: v0.25.5
+- Version: v0.27.1
 - License: Apache-2.0
 
 ### github.com/golang-jwt/jwt/v5
