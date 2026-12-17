@@ -1,6 +1,6 @@
 dependencies:
 - name: slurm-operator-crds
   repository: file://../slurm-operator-crds
-  version: 1.1.6
-digest: sha256:618f2a747a8ab948b92ef2053d4b5038859bea466c4ed6dd0b1db7ecfa2b8326
-generated: "2026-11-19T16:18:32.190697741Z"
+  version: 1.1.7
+digest: sha256:916e8c9e49d1e63009154ecc141b3520c579d994349c7d1f0fbead65276b4ebb
+generated: "2026-12-17T17:19:01.40080259Z"
