@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -148,6 +149,20 @@ func newClientMap(controllerName string, client slurmclient.Client) *clientmap.C
 	return cm
 }
 
+// newFakeClientReservationOutage returns a Slurm client whose reservation
+// lookups fail for as long as failing is true.
+func newFakeClientReservationOutage(failing *atomic.Bool, initObjLists ...slurmobject.ObjectList) slurmclient.Client {
+	base := newFakeClientList(sinterceptor.Funcs{}, initObjLists...)
+	return sinterceptor.NewClient(base, sinterceptor.Funcs{
+		Get: func(ctx context.Context, key slurmobject.ObjectKey, obj slurmobject.Object, opts ...slurmclient.GetOption) error {
+			if _, ok := obj.(*slurmapi.V0044ReservationInfo); ok && failing.Load() {
+				return errors.New(http.StatusText(http.StatusBadGateway))
+			}
+			return base.Get(ctx, key, obj, opts...)
+		},
+	})
+}
+
 func newDaemonPodForNodeSet(name, nodeName string, nodeset *slinkyv1beta1.NodeSet) *corev1.Pod {
 	ns := corev1.NamespaceDefault
 	if nodeset != nil {
@@ -238,6 +253,11 @@ func TestNodeSetReconciler_syncReservationFinalizer(t *testing.T) {
 	sclientWithRes := newFakeClientList(sinterceptor.Funcs{}, nodeList, reservationList)
 	clientMapWithRes := newClientMap(controller.Name, sclientWithRes)
 
+	failing := &atomic.Bool{}
+	failing.Store(true)
+	sclientOutage := newFakeClientReservationOutage(failing, nodeList, reservationList)
+	clientMapOutage := newClientMap(controller.Name, sclientOutage)
+
 	type fields struct {
 		slurmControl slurmcontrol.SlurmControlInterface
 	}
@@ -319,6 +339,91 @@ func TestNodeSetReconciler_syncReservationFinalizer(t *testing.T) {
 			},
 			wantErr:        false,
 			wantFinalizers: nil,
+		},
+		{
+			name: "no finalizer skips reservation lookup",
+			fields: fields{
+				slurmControl: slurmcontrol.NewSlurmControl(clientMapOutage),
+			},
+			args: args{
+				nodeset: func() *slinkyv1beta1.NodeSet {
+					ns := newNodeSet("foo", controller.Name, 2)
+					ns.Finalizers = []string{"other.finalizer/test"}
+					now := metav1.Now()
+					ns.DeletionTimestamp = &now
+					return ns
+				}(),
+				controller: controller,
+			},
+			wantErr:        false,
+			wantFinalizers: []string{"other.finalizer/test"},
+		},
+		{
+			name: "active NodeSet keeps finalizer on reservation lookup error",
+			fields: fields{
+				slurmControl: slurmcontrol.NewSlurmControl(clientMapOutage),
+			},
+			args: args{
+				nodeset: func() *slinkyv1beta1.NodeSet {
+					ns := newNodeSet("foo", controller.Name, 2)
+					ns.Finalizers = []string{slinkyv1beta1.FinalizerNodeSetReservation}
+					return ns
+				}(),
+				controller: controller,
+			},
+			wantErr:        false,
+			wantFinalizers: []string{slinkyv1beta1.FinalizerNodeSetReservation},
+		},
+		{
+			name: "active NodeSet without Slurm client removes finalizer",
+			fields: fields{
+				slurmControl: slurmcontrol.NewSlurmControl(clientmap.NewClientMap()),
+			},
+			args: args{
+				nodeset: func() *slinkyv1beta1.NodeSet {
+					ns := newNodeSet("foo", controller.Name, 2)
+					ns.Finalizers = []string{slinkyv1beta1.FinalizerNodeSetReservation}
+					return ns
+				}(),
+				controller: controller,
+			},
+			wantErr:        false,
+			wantFinalizers: nil,
+		},
+		{
+			name: "deleting NodeSet without Slurm client removes finalizer",
+			fields: fields{
+				slurmControl: slurmcontrol.NewSlurmControl(clientmap.NewClientMap()),
+			},
+			args: args{
+				nodeset: func() *slinkyv1beta1.NodeSet {
+					ns := newNodeSet("foo", controller.Name, 2)
+					ns.Finalizers = []string{slinkyv1beta1.FinalizerNodeSetReservation}
+					now := metav1.Now()
+					ns.DeletionTimestamp = &now
+					return ns
+				}(),
+				controller: controller,
+			},
+			wantErr:        false,
+			wantFinalizers: nil,
+		},
+		{
+			name: "deleting NodeSet returns reservation lookup error",
+			fields: fields{
+				slurmControl: slurmcontrol.NewSlurmControl(clientMapOutage),
+			},
+			args: args{
+				nodeset: func() *slinkyv1beta1.NodeSet {
+					ns := newNodeSet("foo", controller.Name, 2)
+					ns.Finalizers = []string{slinkyv1beta1.FinalizerNodeSetReservation}
+					now := metav1.Now()
+					ns.DeletionTimestamp = &now
+					return ns
+				}(),
+				controller: controller,
+			},
+			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
@@ -659,6 +764,162 @@ func TestNodeSetReconciler_Sync_DeletionStillSyncsStatus(t *testing.T) {
 	require.NoError(t, fakeClient.Get(context.TODO(), client.ObjectKeyFromObject(nodeset), got))
 	require.Equal(t, nodeset.Generation, got.Status.ObservedGeneration,
 		"status must still be synced while a NodeSet is terminating")
+}
+
+// A reservation API outage must not hold back pod scaling or status updates of
+// an active NodeSet, and reconciliation must recover once the API is back.
+func TestNodeSetReconciler_Sync_ReservationOutage(t *testing.T) {
+	controller := &slinkyv1beta1.Controller{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: corev1.NamespaceDefault,
+			Name:      "slurm",
+		},
+	}
+	tests := []struct {
+		name           string
+		nodeset        *slinkyv1beta1.NodeSet
+		wantOutageErr  bool
+		wantFinalizers []string
+	}{
+		{
+			name:    "NodeSet without reservation is unaffected",
+			nodeset: newNodeSet("foo", controller.Name, 2),
+		},
+		{
+			name: "NodeSet with reservation reports the error but still scales",
+			nodeset: func() *slinkyv1beta1.NodeSet {
+				ns := newNodeSet("foo", controller.Name, 2)
+				ns.Spec.UpdateStrategy.Type = slinkyv1beta1.ScheduledUpdateNodeSetStrategyType
+				ns.Spec.UpdateStrategy.ScheduledUpdate = slinkyv1beta1.ScheduledUpdateNodeSetStrategy{
+					StartTime: metav1.Now(),
+					Duration:  metav1.Duration{Duration: time.Minute},
+				}
+				ns.Finalizers = []string{slinkyv1beta1.FinalizerNodeSetReservation}
+				return ns
+			}(),
+			wantOutageErr:  true,
+			wantFinalizers: []string{slinkyv1beta1.FinalizerNodeSetReservation},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			nodeset := tt.nodeset.DeepCopy()
+			nodeset.Generation = 2
+			nodeset.Status.ObservedGeneration = 1
+
+			kubeClient := fake.NewClientBuilder().
+				WithRuntimeObjects(controller.DeepCopy(), nodeset).
+				WithStatusSubresource(nodeset).
+				Build()
+			failing := &atomic.Bool{}
+			failing.Store(true)
+			sclient := newFakeClientReservationOutage(failing, &slurmapi.V0044NodeObjectList{})
+			r := newNodeSetController(kubeClient, newClientMap(controller.Name, sclient))
+			req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(nodeset)}
+
+			err := r.Sync(ctx, req)
+			if tt.wantOutageErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			podList := &corev1.PodList{}
+			require.NoError(t, kubeClient.List(ctx, podList, client.InNamespace(nodeset.Namespace)))
+			require.Len(t, podList.Items, 2, "pods must scale up during a reservation API outage")
+
+			got := &slinkyv1beta1.NodeSet{}
+			require.NoError(t, kubeClient.Get(ctx, req.NamespacedName, got))
+			require.Equal(t, nodeset.Generation, got.Status.ObservedGeneration,
+				"status must be synced during a reservation API outage")
+			require.Equal(t, tt.wantFinalizers, got.Finalizers)
+
+			failing.Store(false)
+			require.NoError(t, r.Sync(ctx, req), "Sync must recover with the reservation API")
+		})
+	}
+}
+
+func TestNodeSetReconciler_syncSlurmReservation(t *testing.T) {
+	controller := &slinkyv1beta1.Controller{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: corev1.NamespaceDefault,
+			Name:      "slurm",
+		},
+	}
+	reservationList := &slurmapi.V0044ReservationInfoObjectList{
+		Items: []slurmapi.V0044ReservationInfo{
+			{Name: ptr.To("SlurmOperatorMaint-foo")},
+		},
+	}
+	tests := []struct {
+		name            string
+		finalizers      []string
+		failing         bool
+		noClient        bool
+		wantErr         bool
+		wantFinalizers  []string
+		wantReservation bool
+	}{
+		{
+			name:            "no finalizer skips reservation lookup",
+			failing:         true,
+			wantReservation: true,
+		},
+		{
+			name:            "no Slurm client removes finalizer",
+			finalizers:      []string{slinkyv1beta1.FinalizerNodeSetReservation},
+			noClient:        true,
+			wantReservation: true,
+		},
+		{
+			name:            "finalizer keeps protecting cleanup on reservation lookup error",
+			finalizers:      []string{slinkyv1beta1.FinalizerNodeSetReservation},
+			failing:         true,
+			wantErr:         true,
+			wantFinalizers:  []string{slinkyv1beta1.FinalizerNodeSetReservation},
+			wantReservation: true,
+		},
+		{
+			name:       "finalizer deletes reservation",
+			finalizers: []string{slinkyv1beta1.FinalizerNodeSetReservation},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			// Not using the Scheduled update strategy, hence must not have a reservation.
+			nodeset := newNodeSet("foo", controller.Name, 2)
+			nodeset.Finalizers = tt.finalizers
+
+			kubeClient := fake.NewFakeClient(controller.DeepCopy(), nodeset.DeepCopy())
+			failing := &atomic.Bool{}
+			failing.Store(tt.failing)
+			sclient := newFakeClientReservationOutage(failing, reservationList)
+			clientMap := newClientMap(controller.Name, sclient)
+			if tt.noClient {
+				clientMap = clientmap.NewClientMap()
+			}
+			r := newNodeSetController(kubeClient, clientMap)
+
+			err := r.syncSlurmReservation(ctx, nodeset, nil)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantFinalizers, nodeset.Finalizers)
+
+			failing.Store(false)
+			err = sclient.Get(ctx, "SlurmOperatorMaint-foo", &slurmapi.V0044ReservationInfo{})
+			if tt.wantReservation {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, slurmerrors.ErrNotFound)
+			}
+		})
+	}
 }
 
 func TestNodeSetReconciler_sync(t *testing.T) {
