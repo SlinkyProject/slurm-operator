@@ -5,6 +5,7 @@ package e2e
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -292,4 +293,77 @@ func checkScaleDownDrainsBusyNode(ctx context.Context, t *testing.T, config *env
 	require.NoError(t, slurmClient.CancelJob(ctx, keptJobID), "failed to cancel the job to keep")
 	_, err = slurmClient.WaitForJobState(ctx, keptJobID, time.Minute, slurm.JobCanceled)
 	require.NoError(t, err, "the job to keep was not canceled")
+}
+
+// testSlurmNodeSetCordonKeepsSlurmDrain covers External Drain Preservation for
+// a drain made in Slurm just before a cordon, while the operator's Slurm node
+// cache can still show the node without it.
+func testSlurmNodeSetCordonKeepsSlurmDrain(namespace string) types.Feature {
+	return features.New("Assess a Slurm drain made just before a cordon").
+		Assess("Cordon and uncordon keep the drain and its reason", func(ctx context.Context, t *testing.T, config *envconf.Config) context.Context {
+			checkCordonKeepsSlurmDrain(ctx, t, config, namespace)
+
+			return ctx
+		}).Feature()
+}
+
+// checkCordonKeepsSlurmDrain drains a Slurm node with scontrol, cordons its
+// Kubernetes node right after, and then uncordons it. The drain and its reason
+// must outlast both.
+func checkCordonKeepsSlurmDrain(ctx context.Context, t *testing.T, config *envconf.Config, namespace string) {
+	t.Helper()
+
+	const (
+		slurmNodeName = "slinky-0"
+		reason        = "e2e: drained in Slurm just before the cordon"
+		// Outlasts the operator's 30-second Slurm node cache sync period.
+		holdTime = 45 * time.Second
+	)
+
+	crClient, err := GetControllerRuntimeClient(config)
+	require.NoError(t, err, "failed to get controller-runtime client")
+	slurmClient := slurm.NewClient(config.Client().RESTConfig(), namespace)
+
+	pod := &corev1.Pod{}
+	podKey := crclient.ObjectKey{Namespace: namespace, Name: "slurm-worker-slinky-0"}
+	require.NoError(t, crClient.Get(ctx, podKey, pod), "failed to get NodeSet pod %s", podKey.Name)
+	nodeName := pod.Spec.NodeName
+	require.NotEmpty(t, nodeName, "NodeSet pod %s has empty spec.nodeName", podKey.Name)
+
+	waitForSlurmNodeIdle(ctx, t, slurmClient, slurmNodeName, 2*time.Minute)
+
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		k8sutils.SetNodeUnschedulable(cleanupCtx, t, crClient, nodeName, false)
+		if _, err := slurmClient.Exec(cleanupCtx, "scontrol", "update", "nodename="+slurmNodeName, "state=resume"); err != nil {
+			t.Logf("failed to resume Slurm node %s: %v", slurmNodeName, err)
+		}
+	})
+
+	_, err = slurmClient.Exec(ctx, "scontrol", "update", "nodename="+slurmNodeName, "state=drain", "reason="+reason)
+	require.NoError(t, err, "failed to drain Slurm node %s", slurmNodeName)
+	k8sutils.SetNodeUnschedulable(ctx, t, crClient, nodeName, true)
+	requireSlurmDrainHeld(ctx, t, slurmClient, slurmNodeName, reason, holdTime)
+
+	k8sutils.SetNodeUnschedulable(ctx, t, crClient, nodeName, false)
+	requireSlurmDrainHeld(ctx, t, slurmClient, slurmNodeName, reason, holdTime)
+}
+
+// requireSlurmDrainHeld fails if the Slurm node loses its drain or its reason
+// within holdTime.
+func requireSlurmDrainHeld(ctx context.Context, t *testing.T, slurmClient *slurm.Client, nodeName, reason string, holdTime time.Duration) {
+	t.Helper()
+
+	require.Never(t, func() bool {
+		node, err := slurmClient.Node(ctx, nodeName)
+		if err != nil {
+			t.Logf("failed to get Slurm node %s: %v", nodeName, err)
+			return false
+		}
+		if !slices.Contains(node.State, slurmapi.V0044NodeStateDRAIN) || node.Reason != reason {
+			t.Logf("Slurm node %s has state %v and reason %q", nodeName, node.State, node.Reason)
+			return true
+		}
+		return false
+	}, holdTime, 2*time.Second, "Slurm node %s lost its drain or its reason %q", nodeName, reason)
 }

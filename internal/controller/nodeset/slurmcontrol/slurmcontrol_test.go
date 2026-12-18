@@ -362,6 +362,192 @@ func Test_realSlurmControl_MakeNodeUndrain(t *testing.T) {
 	}
 }
 
+// newStaleCacheClient returns a Slurm client whose cached reads return
+// cachedNode, while reads that refresh the cache and updates reach the returned
+// live client, which holds liveNode. Each update request increments updates.
+func newStaleCacheClient(cachedNode, liveNode *api.V0044Node, updates *int) (client.Client, client.Client) {
+	countingUpdateFn := func(ctx context.Context, obj object.Object, req any, opts ...client.UpdateOption) error {
+		*updates++
+		return slurmUpdateFn(ctx, obj, req, opts...)
+	}
+	live := fake.NewClientBuilder().WithUpdateFn(countingUpdateFn).WithObjects(liveNode.DeepCopy()).Build()
+	stale := interceptor.NewClient(live, interceptor.Funcs{
+		Get: func(ctx context.Context, key object.ObjectKey, obj object.Object, opts ...client.GetOption) error {
+			if (&client.GetOptions{}).ApplyOptions(opts).RefreshCache {
+				return live.Get(ctx, key, obj, opts...)
+			}
+			node, ok := obj.(*api.V0044Node)
+			if !ok {
+				return errors.New("unexpected object type")
+			}
+			*node = *cachedNode.DeepCopy()
+			return nil
+		},
+	})
+	return stale, live
+}
+
+func Test_realSlurmControl_MakeNodeDrain_StaleCache(t *testing.T) {
+	ctx := context.Background()
+	controller := &slinkyv1beta1.Controller{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: corev1.NamespaceDefault,
+			Name:      "slurm",
+		},
+	}
+	nodeset := newNodeSet("foo", controller.Name, 1)
+	pod := nodesetutils.NewNodeSetStatefulSetPod(kubefake.NewFakeClient(), nodeset, controller, 0, "")
+	newNode := func(reason string, states ...api.V0044NodeState) *api.V0044Node {
+		node := &api.V0044Node{
+			Name:  ptr.To(nodesetutils.GetSlurmNodeName(pod)),
+			State: ptr.To(states),
+		}
+		if reason != "" {
+			node.Reason = ptr.To(reason)
+		}
+		return node
+	}
+	tests := []struct {
+		name           string
+		cachedNode     *api.V0044Node
+		liveNode       *api.V0044Node
+		overrideReason bool
+		wantUpdates    int
+		wantDrain      bool
+		wantReason     string
+	}{
+		{
+			name:        "cache matches live node, drain",
+			cachedNode:  newNode("", api.V0044NodeStateIDLE),
+			liveNode:    newNode("", api.V0044NodeStateIDLE),
+			wantUpdates: 1,
+			wantDrain:   true,
+			wantReason:  FormatNodeReason("test"),
+		},
+		{
+			name:           "drained outside the operator after the cached read, keep the drain",
+			cachedNode:     newNode("", api.V0044NodeStateIDLE),
+			liveNode:       newNode("admin drain", api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			overrideReason: true,
+			wantUpdates:    0,
+			wantDrain:      true,
+			wantReason:     "admin drain",
+		},
+		{
+			name:           "unresponsive after the cached read, leave the node",
+			cachedNode:     newNode("", api.V0044NodeStateIDLE),
+			liveNode:       newNode("Not responding", api.V0044NodeStateDOWN),
+			overrideReason: true,
+			wantUpdates:    0,
+			wantDrain:      false,
+			wantReason:     "Not responding",
+		},
+		{
+			name:           "already drained by the operator, no request",
+			cachedNode:     newNode("", api.V0044NodeStateIDLE),
+			liveNode:       newNode(FormatNodeReason("test"), api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			overrideReason: true,
+			wantUpdates:    0,
+			wantDrain:      true,
+			wantReason:     FormatNodeReason("test"),
+		},
+		{
+			name:           "drained outside the operator before the cached read, override reason",
+			cachedNode:     newNode("admin drain", api.V0044NodeStateMIXED, api.V0044NodeStateDRAIN),
+			liveNode:       newNode("admin drain", api.V0044NodeStateMIXED, api.V0044NodeStateDRAIN),
+			overrideReason: true,
+			wantUpdates:    1,
+			wantDrain:      true,
+			wantReason:     FormatNodeReason("test"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			updates := 0
+			sclient, live := newStaleCacheClient(tt.cachedNode, tt.liveNode, &updates)
+			controllerName := nodeset.Spec.ControllerRef.Name
+			r := NewSlurmControl(testutils.NewClientMap(controllerName, nodeset.Namespace, sclient))
+			require.NoError(t, r.MakeNodeDrain(ctx, nodeset, pod, "test", tt.overrideReason))
+			require.Equal(t, tt.wantUpdates, updates, "update requests")
+			checkNode := &api.V0044Node{}
+			require.NoError(t, live.Get(ctx, tt.liveNode.GetKey(), checkNode))
+			isDrain := slurmutils.GetStateAsSet(checkNode.State).Has(api.V0044NodeStateDRAIN)
+			require.Equal(t, tt.wantDrain, isDrain)
+			require.Equal(t, tt.wantReason, ptr.Deref(checkNode.Reason, ""))
+		})
+	}
+}
+
+func Test_realSlurmControl_MakeNodeUndrain_StaleCache(t *testing.T) {
+	ctx := context.Background()
+	controller := &slinkyv1beta1.Controller{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: corev1.NamespaceDefault,
+			Name:      "slurm",
+		},
+	}
+	nodeset := newNodeSet("foo", controller.Name, 1)
+	pod := nodesetutils.NewNodeSetStatefulSetPod(kubefake.NewFakeClient(), nodeset, controller, 0, "")
+	newNode := func(reason string, states ...api.V0044NodeState) *api.V0044Node {
+		node := &api.V0044Node{
+			Name:  ptr.To(nodesetutils.GetSlurmNodeName(pod)),
+			State: ptr.To(states),
+		}
+		if reason != "" {
+			node.Reason = ptr.To(reason)
+		}
+		return node
+	}
+	ourReason := FormatNodeReason("cordoned")
+	tests := []struct {
+		name        string
+		cachedNode  *api.V0044Node
+		liveNode    *api.V0044Node
+		wantUpdates int
+		wantDrain   bool
+		wantReason  string
+	}{
+		{
+			name:        "cache matches live node, undrain",
+			cachedNode:  newNode(ourReason, api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			liveNode:    newNode(ourReason, api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			wantUpdates: 1,
+			wantDrain:   false,
+			wantReason:  FormatNodeReason("test"),
+		},
+		{
+			name:        "drained outside the operator after the cached read, keep the drain",
+			cachedNode:  newNode(ourReason, api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			liveNode:    newNode("admin drain", api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			wantUpdates: 0,
+			wantDrain:   true,
+			wantReason:  "admin drain",
+		},
+		{
+			name:        "undrained after the cached read, no request",
+			cachedNode:  newNode(ourReason, api.V0044NodeStateIDLE, api.V0044NodeStateDRAIN),
+			liveNode:    newNode("", api.V0044NodeStateIDLE),
+			wantUpdates: 0,
+			wantDrain:   false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			updates := 0
+			sclient, live := newStaleCacheClient(tt.cachedNode, tt.liveNode, &updates)
+			controllerName := nodeset.Spec.ControllerRef.Name
+			r := NewSlurmControl(testutils.NewClientMap(controllerName, nodeset.Namespace, sclient))
+			require.NoError(t, r.MakeNodeUndrain(ctx, nodeset, pod, "test"))
+			require.Equal(t, tt.wantUpdates, updates, "update requests")
+			checkNode := &api.V0044Node{}
+			require.NoError(t, live.Get(ctx, tt.liveNode.GetKey(), checkNode))
+			isDrain := slurmutils.GetStateAsSet(checkNode.State).Has(api.V0044NodeStateDRAIN)
+			require.Equal(t, tt.wantDrain, isDrain)
+			require.Equal(t, tt.wantReason, ptr.Deref(checkNode.Reason, ""))
+		})
+	}
+}
+
 func Test_realSlurmControl_UpdateNodeTopology(t *testing.T) {
 	ctx := context.Background()
 	controller := &slinkyv1beta1.Controller{
